@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from commands.modules.sam import bridge as sam_bridge
 from utils.json_store import get_guild_prefix
 from utils.helpers import safe_interaction_reply
+from utils.v2_cards import card
 from config import AUTHORIZED_GUILD_IDS, AUTHORISED_ROLE_ID, BOT_OWNER_ID
 from events.message_handler import build_error_embed
 import atexit
@@ -114,12 +115,12 @@ def authorized_servers_only():
     def decorator(func):
         async def wrapper(interaction, *args, **kwargs):
             if interaction.guild and interaction.guild.id not in AUTHORIZED_SERVERS:
-                embed = discord.Embed(
+                view = card(
                     title="Unauthorized Server",
                     description="This bot can only be used in authorized servers.",
-                    color=discord.Color.red()
+                    color=discord.Color.red(),
                 )
-                await safe_interaction_reply(interaction, embed=embed, ephemeral=True)
+                await safe_interaction_reply(interaction, view=view, ephemeral=True)
                 logger.warning(f"Command {func.__name__} blocked in unauthorized server: {interaction.guild.name} (ID: {interaction.guild.id})")
                 return
             return await func(interaction, *args, **kwargs)
@@ -187,7 +188,7 @@ class CodeVerseTree(app_commands.CommandTree):
         # the embed builder falls back to a generic label in that case.
         command = getattr(interaction, 'command', None)
         try:
-            embed = await build_error_embed(interaction, error, command)
+            view = await build_error_embed(interaction, error, command)
         except Exception:
             logger.error("build_error_embed failed", exc_info=True)
             return
@@ -195,7 +196,7 @@ class CodeVerseTree(app_commands.CommandTree):
         try:
             if interaction.response.is_done():
                 return
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
         except (discord.InteractionResponded, discord.HTTPException, discord.Forbidden):
             # Interaction already responded to / expired, or we lack permission.
             pass
@@ -214,12 +215,12 @@ class CodeVerseBot(commands.Bot):
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         """Global check for all interactions - restrict to authorized servers + role"""
         if interaction.guild and interaction.guild.id not in AUTHORIZED_SERVERS:
-            embed = discord.Embed(
+            view = card(
                 title="Unauthorized Server",
                 description="This bot can only be used in authorized servers.",
-                color=discord.Color.red()
+                color=discord.Color.red(),
             )
-            await safe_interaction_reply(interaction, embed=embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
             logger.warning(f"Interaction blocked in unauthorized server: {interaction.guild.name} (ID: {interaction.guild.id})")
             return False
 
@@ -314,15 +315,15 @@ async def on_ready():
         try:
             # Try to send a message to the owner if possible
             if guild.owner:
-                embed = discord.Embed(
+                view = card(
                     title="Unauthorized Server Access",
                     description=f"This bot is exclusive to specific servers and cannot be used here.\n\n"
                                f"Server: {guild.name}\n"
                                f"Server ID: {guild.id}\n\n"
                                f"The bot will now leave this server automatically.",
-                    color=discord.Color.red()
+                    color=discord.Color.red(),
                 )
-                await guild.owner.send(embed=embed)
+                await guild.owner.send(view=view)
         except Exception as e:
             logger.warning(f"Could not notify server owner of {guild.name}: {e}")
         
@@ -366,15 +367,15 @@ async def on_guild_join(guild):
         # Try to send a message to the owner if possible
         try:
             if guild.owner:
-                embed = discord.Embed(
+                view = card(
                     title="Unauthorized Server Access",
                     description=f"This bot is exclusive to specific servers and cannot be used here.\n\n"
                                f"Server: {guild.name}\n"
                                f"Server ID: {guild.id}\n\n"
                                f"The bot will now leave this server automatically.",
-                    color=discord.Color.red()
+                    color=discord.Color.red(),
                 )
-                await guild.owner.send(embed=embed)
+                await guild.owner.send(view=view)
         except Exception as e:
             logger.warning(f"Could not notify server owner: {e}")
         
@@ -396,13 +397,13 @@ async def on_message(message):
     # Block prefix commands in unauthorized servers
     if message.guild and message.guild.id not in AUTHORIZED_SERVERS:
         if message.content.startswith(DEFAULT_PREFIX):
-            embed = discord.Embed(
+            view = card(
                 title="Unauthorized Server",
                 description="This bot can only be used in authorized servers.",
-                color=discord.Color.red()
+                color=discord.Color.red(),
             )
             try:
-                await message.channel.send(embed=embed, delete_after=10, allowed_mentions=discord.AllowedMentions.none())
+                await message.channel.send(view=view, delete_after=10, allowed_mentions=discord.AllowedMentions.none())
             except discord.HTTPException:
                 pass
             logger.warning(f"Prefix command blocked in unauthorized server: {message.guild.name} (ID: {message.guild.id})")

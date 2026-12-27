@@ -2,6 +2,8 @@ import discord  # type: ignore[import-not-found]
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
+from utils.v2_cards import BRAND_COLOR, card
+
 
 def _fmt_mention(obj: Any) -> str:
     mention = getattr(obj, "mention", None)
@@ -67,8 +69,13 @@ class LogFormatter:
         except Exception:
             return f"Unknown User ({user_id})"
 
-    async def create_log_embed(self, log_item: Dict[str, Any]) -> Optional[discord.Embed]:
-        """Create an appropriate embed for the log item"""
+    async def create_log_embed(self, log_item: Dict[str, Any]) -> Optional[discord.ui.LayoutView]:
+        """Create a Components V2 card for any non-moderation log item.
+
+        The card keeps the title, description, fields, color, thumbnail, image
+        and footer of the legacy embed layout, so every event type renders in
+        the same V2 style as the moderation cards.
+        """
         event_type = log_item.get("event_type", "UNKNOWN")
         
         # Tickets -> Return None to signal "No Embed" if configured, 
@@ -435,11 +442,22 @@ class LogFormatter:
         # Add footer with log ID if available
         if "log_id" in log_item:
             log_id = log_item.get("log_id")
-            embed.set_footer(text=f"Log ID: {log_id}")
+            footer = f"Log ID: {log_id}"
         else:
-            embed.set_footer(text=f"Event: {event_type}")
-        
-        return embed
+            footer = f"Event: {event_type}"
+
+        color = embed.color.value if embed.color is not None else BRAND_COLOR
+        thumbnail_url = embed.thumbnail.url if embed.thumbnail else None
+        image_url = embed.image.url if embed.image else None
+        return card(
+            title=embed.title,
+            description=embed.description,
+            fields=[(field.name, field.value) for field in embed.fields],
+            footer=footer,
+            color=color,
+            thumbnail_url=thumbnail_url,
+            image_url=image_url,
+        )
 
     async def create_log_view(self, log_item: Dict[str, Any]) -> Optional[discord.ui.LayoutView]:
         """Create a Components V2 card for moderation log events.

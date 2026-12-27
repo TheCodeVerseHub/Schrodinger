@@ -12,6 +12,7 @@ import os
 from datetime import timedelta
 from types import SimpleNamespace
 
+import discord
 import pytest
 
 from utils import helpers, json_store
@@ -127,29 +128,49 @@ def test_find_channel_by_name_no_match_returns_none():
 # --------------------------------------------------------------------------
 
 
+def view_text(view) -> str:
+    """Collect all TextDisplay content from a Components V2 view."""
+    return "\n".join(
+        child.content
+        for child in view.walk_children()
+        if isinstance(child, discord.ui.TextDisplay)
+    )
+
+
+def view_accent(view) -> int:
+    """Return the accent color value of the first container in a V2 view."""
+    for child in view.walk_children():
+        if isinstance(child, discord.ui.Container) and child.accent_color is not None:
+            return child.accent_color.value
+    raise AssertionError("expected a container with an accent color")
+
+
 def test_create_points_embed():
-    embed = create_points_embed("CodeVerse", 5, "spam", 25)
-    assert embed.title == "Moderation Notice"
-    assert "5" in embed.description
-    assert "25/100" in str(embed.fields[1].value)  # current points
+    view = create_points_embed("CodeVerse", 5, "spam", 25)
+    text = view_text(view)
+    assert view.has_components_v2()
+    assert "Moderation Notice" in text
+    assert "**5**" in text
+    assert "25/100" in text
 
 
 def test_create_ban_embed():
-    embed = create_ban_embed("CodeVerse", "reached cap")
-    assert embed.title == "Account Suspended"
-    assert "CodeVerse" in embed.description
+    view = create_ban_embed("CodeVerse", "reached cap")
+    text = view_text(view)
+    assert "Account Suspended" in text
+    assert "CodeVerse" in text
 
 
 def test_create_warning_embed():
     user = SimpleNamespace(mention="<@1>", display_name="TestUser", id=1)
     mod = SimpleNamespace(mention="<@2>", display_name="ModUser", id=2)
-    embed = create_warning_embed(user, mod, "rule break", 2, 7)
-    assert embed.title == "User Warning Issued"
-    field_map = {f.name: f.value for f in embed.fields}
-    assert field_map["User"] == "<@1>"
-    assert field_map["Moderator"] == "<@2>"
-    assert field_map["Points Added"] == "2"
-    assert field_map["Current Points"] == "7/100"
+    view = create_warning_embed(user, mod, "rule break", 2, 7)
+    text = view_text(view)
+    assert "User Warning Issued" in text
+    assert "**User:** <@1>" in text
+    assert "**Moderator:** <@2>" in text
+    assert "**Points Added:** 2" in text
+    assert "**Current Points:** 7/100" in text
 
 
 def test_create_error_success_info_embeds():
@@ -157,11 +178,11 @@ def test_create_error_success_info_embeds():
     success = create_success_embed("Done", "yay")
     info = create_info_embed("Info", "text")
 
-    assert error.title == "Boom"
-    assert error.color.value == 0xFF0000
-    assert success.color.value == 0x00FF00
-    assert info.title == "Info"
-    assert info.color.value == 0x5865F2  # brand blurple
+    assert "Boom" in view_text(error)
+    assert view_accent(error) == 0xFF0000
+    assert view_accent(success) == 0x00FF00
+    assert "Info" in view_text(info)
+    assert view_accent(info) == 0x5865F2  # brand blurple
 
 
 # --------------------------------------------------------------------------

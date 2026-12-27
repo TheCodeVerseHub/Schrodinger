@@ -4,6 +4,8 @@ import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
+import discord
+
 from commands.thread import ThreadCloser
 
 
@@ -75,6 +77,12 @@ def test_legacy_thread_transcript_is_sent_to_ticket_log_channel():
     assert "https://example.com/file.txt" in transcript
     assert log_channel.sent
     sent = log_channel.sent[0]
-    assert sent["embed"].title == "Ticket #7 Transcript"
+    view = sent["view"]
+    text = "\n".join(
+        child.content
+        for child in view.walk_children()
+        if isinstance(child, discord.ui.TextDisplay)
+    )
+    assert "Ticket #7 Transcript" in text
     assert sent["file"].filename == "ticket-7-transcript.txt"
 

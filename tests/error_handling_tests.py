@@ -14,6 +14,7 @@ import asyncio
 import logging
 from types import SimpleNamespace
 
+import discord
 import bot as bot_module
 from discord.ext import commands
 
@@ -32,11 +33,20 @@ def make_command(has_error_handler: bool = False):
     return cmd
 
 
+def view_text(view) -> str:
+    """Collect all TextDisplay content from a Components V2 view."""
+    return "\n".join(
+        child.content
+        for child in view.walk_children()
+        if isinstance(child, discord.ui.TextDisplay)
+    )
+
+
 def make_ctx(interaction=None):
     sent = []
 
-    async def send(embed=None, **kwargs):
-        sent.append((embed, kwargs))
+    async def send(view=None, embed=None, **kwargs):
+        sent.append((view or embed, kwargs))
 
     ctx = SimpleNamespace(
         command=make_command(),
@@ -69,8 +79,8 @@ def make_interaction(done: bool = False, command=None):
 
 
 def _record_async(store):
-    async def record(embed=None, **kwargs):
-        store.append((embed, kwargs))
+    async def record(view=None, embed=None, **kwargs):
+        store.append((view or embed, kwargs))
 
     return record
 
@@ -100,9 +110,9 @@ def test_prefix_handler_does_not_short_circuit():
     ctx = make_ctx()
     run(make_handler().on_command_error(ctx, commands.MissingPermissions(["kick_members"])))
 
-    assert ctx.sent, "expected an error embed to be sent"
-    embed, _ = ctx.sent[0]
-    assert embed.title == "<:redtick:1529045360742502481> Missing Permissions"
+    assert ctx.sent, "expected an error card to be sent"
+    view, _ = ctx.sent[0]
+    assert "<:redtick:1529045360742502481> Missing Permissions" in view_text(view)
 
 
 def test_prefix_handler_ignores_command_not_found():
@@ -117,9 +127,10 @@ def test_prefix_handler_shows_cooldown_retry_time():
     run(make_handler().on_command_error(ctx, commands.CommandOnCooldown(1, 3.0, commands.BucketType.user)))
 
     assert ctx.sent
-    embed, _ = ctx.sent[0]
-    assert embed.title == "⏰ Command on Cooldown"
-    assert "3.0" in embed.description
+    view, _ = ctx.sent[0]
+    text = view_text(view)
+    assert "⏰ Command on Cooldown" in text
+    assert "3.0" in text
 
 
 def test_prefix_handler_logs_unexpected_errors(caplog):
@@ -128,8 +139,8 @@ def test_prefix_handler_logs_unexpected_errors(caplog):
         run(make_handler().on_command_error(ctx, RuntimeError("boom")))
 
     assert ctx.sent
-    embed, _ = ctx.sent[0]
-    assert embed.title == "<:redtick:1529045360742502481> An Error Occurred"
+    view, _ = ctx.sent[0]
+    assert "<:redtick:1529045360742502481> An Error Occurred" in view_text(view)
     assert any("Unhandled error in testcmd" in r.message for r in caplog.records)
 
 
@@ -147,8 +158,8 @@ def test_prefix_handler_replies_via_interaction_followup():
     run(make_handler().on_command_error(ctx, commands.MissingPermissions(["kick_members"])))
 
     assert interaction.calls["followup"], "expected an ephemeral followup"
-    embed, kwargs = interaction.calls["followup"][0]
-    assert embed.title == "<:redtick:1529045360742502481> Missing Permissions"
+    view, kwargs = interaction.calls["followup"][0]
+    assert "<:redtick:1529045360742502481> Missing Permissions" in view_text(view)
     assert kwargs.get("ephemeral") is True
 
 
@@ -173,9 +184,10 @@ def test_tree_on_error_sends_ephemeral_cooldown_embed():
     )
 
     assert interaction.calls["response"], "expected a response send"
-    embed, kwargs = interaction.calls["response"][0]
-    assert embed.title == "⏰ Command on Cooldown"
-    assert "4.5" in embed.description
+    view, kwargs = interaction.calls["response"][0]
+    text = view_text(view)
+    assert "⏰ Command on Cooldown" in text
+    assert "4.5" in text
     assert kwargs.get("ephemeral") is True
 
 
@@ -210,8 +222,8 @@ def test_tree_on_error_sends_permission_embed():
     )
 
     assert interaction.calls["response"]
-    embed, kwargs = interaction.calls["response"][0]
-    assert embed.title == "<:redtick:1529045360742502481> Missing Permissions"
+    view, kwargs = interaction.calls["response"][0]
+    assert "<:redtick:1529045360742502481> Missing Permissions" in view_text(view)
     assert kwargs.get("ephemeral") is True
 
 
@@ -229,7 +241,9 @@ def test_build_error_embed_prefix_and_app_permission_errors_share_title():
             SimpleNamespace(), discord.app_commands.MissingPermissions(["x"]), make_command()
         )
     )
-    assert prefix.title == app.title == "<:redtick:1529045360742502481> Missing Permissions"
+    expected = "<:redtick:1529045360742502481> Missing Permissions"
+    assert expected in view_text(prefix)
+    assert expected in view_text(app)
 
 
 def test_interaction_check_allows_public_ticket_and_verify_components(monkeypatch):

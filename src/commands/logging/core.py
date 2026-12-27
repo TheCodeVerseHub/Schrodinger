@@ -10,6 +10,7 @@ from typing import Optional, Dict, Any
 from utils.database import DATABASE_NAME
 from utils.webhook_manager import WebhookManager
 from utils.embeds import create_success_embed, create_error_embed, create_info_embed
+from utils.v2_cards import card
 from config import MAIN_GUILD_ID
 from .config import LOG_CHANNEL_MAP
 from .formatter import LogFormatter
@@ -241,15 +242,14 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
                  )
              return
 
-        # Normal logs: moderation events render as Components V2 cards,
-        # everything else falls back to classic embeds.
+        # Normal logs: moderation events render as Components V2 cards, and
+        # every other event uses the general log card builder.
         view = await self.formatter.create_log_view(log_item)
+        if view is None:
+            view = await self.formatter.create_log_embed(log_item)
+        success = False
         if view is not None:
             success = await self.webhook_manager.send(channel, view=view)
-        else:
-            embed = await self.formatter.create_log_embed(log_item)
-            if embed:
-                success = await self.webhook_manager.send(channel, embed=embed)
 
         if success and log_item.get("log_id"):
             try:
@@ -341,7 +341,7 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
     ):
         """Set up or view the manual log channel configuration for this server."""
         if not ctx.guild:
-            await ctx.send(embed=create_error_embed("Server Only", "This command can only be used in a server, not in DMs."), ephemeral=True)
+            await ctx.send(view=create_error_embed("Server Only", "This command can only be used in a server, not in DMs."), ephemeral=True)
             return
 
         log_type = log_type.lower().strip()
@@ -354,7 +354,7 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
                 cid = config.get(meta["column"]) if config else None
                 lines.append(f"**{key.capitalize()} logs:** {self._channel_label(cid)}")
             await ctx.send(
-                embed=create_info_embed(
+                view=create_info_embed(
                     "Log Channel Setup",
                     "\n".join(lines) + "\n\nUse `/setlogchannels <type> #channel` to change a category.",
                 ),
@@ -365,7 +365,7 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
         meta = self.LOG_TYPES.get(log_type)
         if not meta:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Invalid Log Type",
                     f"Unknown type `{log_type}`. Valid types: {', '.join('`' + k + '`' for k in self.LOG_TYPES)}.\n"
                     "Use `show` to view the current setup.",
@@ -378,7 +378,7 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
             config = await self._get_guild_log_config(ctx.guild.id)
             cid = config.get(meta["column"]) if config else None
             await ctx.send(
-                embed=create_info_embed(
+                view=create_info_embed(
                     f"{log_type.capitalize()} Log Channel",
                     f"Current channel: {self._channel_label(cid)}\n\n"
                     f"Events covered: {meta['events']}",
@@ -389,16 +389,16 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
 
         # Permission test before saving
         try:
-            test_msg = await channel.send(embed=discord.Embed(title="Test", description="Log channel enabled."), allowed_mentions=discord.AllowedMentions.none())
+            test_msg = await channel.send(view=card(title="Test", description="Log channel enabled."), allowed_mentions=discord.AllowedMentions.none())
             await test_msg.delete()
         except discord.Forbidden:
             await ctx.send(
-                embed=create_error_embed("Permission Error", f"I cannot send messages in {channel.mention}"),
+                view=create_error_embed("Permission Error", f"I cannot send messages in {channel.mention}"),
                 ephemeral=True,
             )
             return
         except Exception as e:
-            await ctx.send(embed=create_error_embed("Setup Error", str(e)), ephemeral=True)
+            await ctx.send(view=create_error_embed("Setup Error", str(e)), ephemeral=True)
             return
 
         try:
@@ -426,11 +426,11 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
             conn.commit()
             conn.close()
         except Exception as e:
-            await ctx.send(embed=create_error_embed("Database Error", str(e)), ephemeral=True)
+            await ctx.send(view=create_error_embed("Database Error", str(e)), ephemeral=True)
             return
 
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Log Channel Set",
                 f"**{log_type.capitalize()} logs** will now be sent to {channel.mention}.\n"
                 f"Events covered: {meta['events']}",
@@ -444,14 +444,14 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
     async def setlogchannels_disable(self, ctx: commands.Context, log_type: str):
         """Clear the manual log channel for a category (falls back to defaults)."""
         if not ctx.guild:
-            await ctx.send(embed=create_error_embed("Server Only", "This command can only be used in a server, not in DMs."), ephemeral=True)
+            await ctx.send(view=create_error_embed("Server Only", "This command can only be used in a server, not in DMs."), ephemeral=True)
             return
 
         log_type = log_type.lower().strip()
         meta = self.LOG_TYPES.get(log_type)
         if not meta:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Invalid Log Type",
                     f"Unknown type `{log_type}`. Valid types: {', '.join('`' + k + '`' for k in self.LOG_TYPES)}.",
                 ),
@@ -471,7 +471,7 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
             if not row or row[LOG_COLUMNS.index(meta["column"])] is None:
                 conn.close()
                 await ctx.send(
-                    embed=create_info_embed(
+                    view=create_info_embed(
                         "Log Channel", f"No manual **{log_type} log** channel was set."
                     ),
                     ephemeral=True,
@@ -491,11 +491,11 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
             conn.commit()
             conn.close()
         except Exception as e:
-            await ctx.send(embed=create_error_embed("Database Error", str(e)), ephemeral=True)
+            await ctx.send(view=create_error_embed("Database Error", str(e)), ephemeral=True)
             return
 
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Log Channel Cleared",
                 f"**{log_type.capitalize()} logs** will now fall back to the default configuration.",
             ),

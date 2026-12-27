@@ -20,21 +20,13 @@ from config import (
 
 logger = logging.getLogger("codeverse.appeals")
 from utils.database import DATABASE_NAME, init_db
-from utils.embeds import (
-    create_error_embed as _base_create_error_embed,
-)
-from utils.embeds import (
-    create_info_embed as _base_create_info_embed,
-)
-from utils.embeds import (
-    create_success_embed as _base_create_success_embed,
-)
 from utils.helpers import (
     discard_mod_action,
     register_mod_action,
     safe_send,
     sanitize_mentions,
 )
+from utils.v2_cards import build_container, card
 
 
 def _appeals_footer_text(guild_name: str | None = None) -> str:
@@ -49,29 +41,38 @@ APPEALS_TIMEOUT_END_COLOR = 0xF9F504
 
 def create_error_embed(
     title: str, description: str, guild_name: str | None = None
-) -> discord.Embed:
-    embed = _base_create_error_embed(title, description)
-    embed.set_footer(text=_appeals_footer_text(guild_name))
-    embed.timestamp = datetime.now(timezone.utc)
-    return embed
+) -> discord.ui.LayoutView:
+    """Appeals error card (Components V2 view, send with ``view=``)."""
+    return card(
+        title=title,
+        description=description,
+        footer=_appeals_footer_text(guild_name),
+        color=APPEALS_REJECT_COLOR,
+    )
 
 
 def create_success_embed(
     title: str, description: str, guild_name: str | None = None
-) -> discord.Embed:
-    embed = _base_create_success_embed(title, description)
-    embed.set_footer(text=_appeals_footer_text(guild_name))
-    embed.timestamp = datetime.now(timezone.utc)
-    return embed
+) -> discord.ui.LayoutView:
+    """Appeals success card (Components V2 view, send with ``view=``)."""
+    return card(
+        title=title,
+        description=description,
+        footer=_appeals_footer_text(guild_name),
+        color=APPEALS_ACCEPT_COLOR,
+    )
 
 
 def create_info_embed(
     title: str, description: str, guild_name: str | None = None
-) -> discord.Embed:
-    embed = _base_create_info_embed(title, description)
-    embed.set_footer(text=_appeals_footer_text(guild_name))
-    embed.timestamp = datetime.now(timezone.utc)
-    return embed
+) -> discord.ui.LayoutView:
+    """Appeals info card (Components V2 view, send with ``view=``)."""
+    return card(
+        title=title,
+        description=description,
+        footer=_appeals_footer_text(guild_name),
+        color=APPEALS_PANEL_COLOR,
+    )
 
 
 async def _safe_ctx_send(
@@ -260,7 +261,7 @@ class AppealSubmissionDashboard(discord.ui.LayoutView):
 
         if not self.can_submit:
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Appeal Unavailable",
                     self.disabled_reason or "This appeal is not available right now.",
                     guild_name=self.record.guild_name,
@@ -613,7 +614,7 @@ class AppealReviewDashboard(discord.ui.LayoutView):
     async def _must_be_moderator(self, interaction: discord.Interaction) -> bool:
         if not self.cog._is_moderator(interaction):
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Permission Denied",
                     "You don't have permission to review appeals.",
                     guild_name=interaction.guild.name if interaction.guild else None,
@@ -1298,7 +1299,7 @@ class Appeals(commands.Cog):
         existing = await self._get_pending_appeal(record.user_id, record.guild_id)
         if existing and existing.appeal_id != record.appeal_id:
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Appeal Already Submitted",
                     f"You already have a pending appeal (#{existing.appeal_id}).",
                     guild_name=record.guild_name,
@@ -1385,7 +1386,7 @@ class Appeals(commands.Cog):
             conn.close()
 
         await interaction.followup.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Appeal Submitted",
                 "Your appeal has been sent to the moderation team.",
                 guild_name=record.guild_name,
@@ -1442,7 +1443,7 @@ class Appeals(commands.Cog):
     ) -> None:
         if not self._is_moderator(interaction):
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Permission Denied", "You don't have permission to review appeals."
                 ),
                 ephemeral=True,
@@ -1506,7 +1507,7 @@ class Appeals(commands.Cog):
                     jump_url=updated_record.jump_url,
                 )
                 await interaction.followup.send(
-                    embed=create_info_embed(
+                    view=create_info_embed(
                         "Appeal Auto-Resolved",
                         f"{expiry_reason}\n\n"
                         f"Appeal **#{record.appeal_id}** was marked as auto-resolved "
@@ -1548,7 +1549,7 @@ class Appeals(commands.Cog):
                     (record.guild_id, record.user_id), None
                 )
                 await interaction.followup.send(
-                    embed=create_error_embed(
+                    view=create_error_embed(
                         "Action Failed", f"Could not clear timeout: {e}"
                     ),
                     ephemeral=True,
@@ -1604,15 +1605,14 @@ class Appeals(commands.Cog):
         decision_color = (
             APPEALS_ACCEPT_COLOR if decision == "approved" else APPEALS_REJECT_COLOR
         )
-        decision_embed = discord.Embed(
+        decision_view = card(
             title=f"Appeal {decision.title()}",
             description=f"Appeal #{record.appeal_id} has been {decision}.",
+            footer=_appeals_footer_text(record.guild_name),
             color=decision_color,
-            timestamp=datetime.now(timezone.utc),
         )
-        decision_embed.set_footer(text=_appeals_footer_text(record.guild_name))
         await interaction.followup.send(
-            embed=decision_embed,
+            view=decision_view,
             ephemeral=True,
         )
 
@@ -1638,7 +1638,7 @@ class Appeals(commands.Cog):
     ) -> None:
         if not self._is_moderator(interaction):
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Permission Denied", "You don't have permission to extend timeouts."
                 ),
                 ephemeral=True,
@@ -1648,7 +1648,7 @@ class Appeals(commands.Cog):
         delta = self._parse_duration(duration_text)
         if delta is None:
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Invalid Duration", "Use a format like `1d 2h`, `12h`, or `45m`."
                 ),
                 ephemeral=True,
@@ -1662,7 +1662,7 @@ class Appeals(commands.Cog):
         member = self._resolve_member(record.guild_id, record.user_id)
         if not member:
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Member Not Found", "The user is no longer in the server."
                 ),
                 ephemeral=True,
@@ -1687,7 +1687,7 @@ class Appeals(commands.Cog):
                 self.bot, record.guild_id, record.user_id, "TIMEOUT_APPLIED"
             )
             await interaction.followup.send(
-                embed=create_error_embed("Timeout Failed", str(e)),
+                view=create_error_embed("Timeout Failed", str(e)),
                 ephemeral=True,
             )
             return
@@ -1718,7 +1718,7 @@ class Appeals(commands.Cog):
             refreshed or record, interaction.user, new_until, reason
         )
         await interaction.followup.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Timeout Extended",
                 f"The timeout for {record.username} has been extended until {_format_relative(new_until)}.",
                 guild_name=record.guild_name,
@@ -2121,37 +2121,26 @@ class Appeals(commands.Cog):
 
             logger.debug("Creating log embed with title: %s", title)
 
-            # Create log embed
-            log_embed = discord.Embed(
+            # Create log card
+            log_view = card(
                 title=title,
                 description=description,
+                fields=[
+                    ("User", str(user)),
+                    ("Appeal ID", f"#{appeal_id}"),
+                    ("Details", status_message),
+                    ("Action", "Appeal buttons have been automatically disabled"),
+                ],
+                footer=f"Guild: {guild.name}",
                 color=color,
-                timestamp=datetime.now(timezone.utc),
-            )
-
-            log_embed.add_field(name="User", value=str(user), inline=True)
-
-            log_embed.add_field(name="Appeal ID", value=f"#{appeal_id}", inline=True)
-
-            log_embed.add_field(name="Details", value=status_message, inline=False)
-
-            log_embed.add_field(
-                name="Action",
-                value="Appeal buttons have been automatically disabled",
-                inline=False,
-            )
-
-            log_embed.set_footer(
-                text=f"Guild: {guild.name}",
-                icon_url=guild.icon.url if guild.icon else None,
             )
 
             # Send to appeals channel (guarded so it can never leak elsewhere)
             if self._guard_appeals_channel(
                 appeals_channel, context="punishment expiry log"
             ):
-                logger.debug("Sending log embed to %s", appeals_channel.name)
-                await appeals_channel.send(embed=log_embed, allowed_mentions=discord.AllowedMentions.none())
+                logger.debug("Sending log card to %s", appeals_channel.name)
+                await appeals_channel.send(view=log_view, allowed_mentions=discord.AllowedMentions.none())
                 logger.info(
                     "Successfully logged punishment expiry for appeal #%s to %s",
                     appeal_id,
@@ -2299,34 +2288,28 @@ class Appeals(commands.Cog):
         for cid in APPEALS_LOG_CHANNEL_IDS:
             ch = self.bot.get_channel(cid)
             if ch:
-                embed = discord.Embed(
+                view = card(
                     title="DM Delivery Failed",
                     description=f"**Could not send appeal form to {user.mention}**\nUser will NOT be able to submit an appeal via DM.",
+                    fields=[
+                        ("User", f"{user} ({user.id})"),
+                        ("Guild", guild.name),
+                        ("Action", action_type.title()),
+                        ("Reason", reason or "No reason provided"),
+                        ("Error", f"```{error}```"),
+                        ("Message Type", "Timeout Appeal Form"),
+                        (
+                            "Note",
+                            "This user's DMs are blocked. They cannot submit appeals through the bot. Consider alternative appeal methods or manual review.",
+                        ),
+                    ],
+                    footer=_appeals_footer_text(guild.name),
                     color=APPEALS_REJECT_COLOR,
                 )
-                embed.add_field(name="User", value=f"{user} ({user.id})", inline=True)
-                embed.add_field(name="Guild", value=guild.name, inline=True)
-                embed.add_field(name="Action", value=action_type.title(), inline=True)
-                embed.add_field(
-                    name="Reason", value=reason or "No reason provided", inline=False
-                )
-                embed.add_field(name="Error", value=f"```{error}```", inline=False)
-                embed.add_field(
-                    name="Message Type",
-                    value="Timeout Appeal Form",
-                    inline=False,
-                )
-                embed.add_field(
-                    name="Note",
-                    value="This user's DMs are blocked. They cannot submit appeals through the bot. Consider alternative appeal methods or manual review.",
-                    inline=False,
-                )
-                embed.timestamp = datetime.now(timezone.utc)
-                embed.set_footer(text=_appeals_footer_text(guild.name))
                 if not self._guard_appeals_channel(ch, context="DM failure log"):
                     break
                 try:
-                    await ch.send(embed=embed)
+                    await ch.send(view=view)
                     logger.debug("Logged DM failure to channel %s", cid)
                 except Exception as e:
                     logger.warning(
@@ -2345,28 +2328,23 @@ class Appeals(commands.Cog):
         for cid in APPEALS_LOG_CHANNEL_IDS:
             ch = self.bot.get_channel(cid)
             if ch:
-                embed = discord.Embed(
+                view = card(
                     title="DM Delivered Successfully",
                     description=f"Successfully sent appeal form to {user.mention}",
+                    fields=[
+                        ("User", f"{user} ({user.id})"),
+                        ("Guild", guild.name),
+                        ("Action", action_type.title()),
+                        ("Reason", reason or "No reason provided"),
+                        ("Message Type", "Timeout Appeal Form"),
+                    ],
+                    footer=_appeals_footer_text(guild.name),
                     color=APPEALS_ACCEPT_COLOR,
                 )
-                embed.add_field(name="User", value=f"{user} ({user.id})", inline=True)
-                embed.add_field(name="Guild", value=guild.name, inline=True)
-                embed.add_field(name="Action", value=action_type.title(), inline=True)
-                embed.add_field(
-                    name="Reason", value=reason or "No reason provided", inline=False
-                )
-                embed.add_field(
-                    name="Message Type",
-                    value="Timeout Appeal Form",
-                    inline=False,
-                )
-                embed.timestamp = datetime.now(timezone.utc)
-                embed.set_footer(text=_appeals_footer_text(guild.name))
                 if not self._guard_appeals_channel(ch, context="DM success log"):
                     break
                 try:
-                    await ch.send(embed=embed)
+                    await ch.send(view=view)
                 except Exception as e:
                     logger.warning(
                         "Failed to send DM success log to channel %s: %s", cid, e
@@ -2554,58 +2532,53 @@ class Appeals(commands.Cog):
                                 f"[Appeals] Error auto-resolving appeal #{appeal[0]}: {e}"
                             )
 
-                    # Create log message
-                    log_embed = discord.Embed(
-                        title=log_title, description=log_description, color=color
-                    )
-                    log_embed.add_field(
-                        name="Appeal ID",
-                        value=f"#{appeal_id_for_log if was_appeal_removal else appeal[0]}",
-                        inline=True,
-                    )
-                    log_embed.add_field(
-                        name="Previous Timeout",
-                        value=f"Until <t:{int(before_timeout.timestamp())}:F>",
-                        inline=True,
-                    )
+                    # Create log card
+                    log_fields = [
+                        (
+                            "Appeal ID",
+                            f"#{appeal_id_for_log if was_appeal_removal else appeal[0]}",
+                        ),
+                        (
+                            "Previous Timeout",
+                            f"Until <t:{int(before_timeout.timestamp())}:F>",
+                        ),
+                    ]
                     if not was_appeal_removal and not was_natural_expiry:
-                        log_embed.add_field(
-                            name="Timeout removed by",
-                            value=removal_moderator or "Unknown",
-                            inline=True,
+                        log_fields.extend(
+                            [
+                                ("Timeout removed by", removal_moderator or "Unknown"),
+                                (
+                                    "Removed on",
+                                    f"<t:{int(datetime.now(timezone.utc).timestamp())}:F>",
+                                ),
+                                ("Removal reason", removal_reason or "No reason provided"),
+                                (
+                                    "Original timeout reason",
+                                    _clean_reason(
+                                        self._original_timeout_reason(
+                                            after.guild.id, after.id
+                                        )
+                                    ),
+                                ),
+                            ]
                         )
-                        log_embed.add_field(
-                            name="Removed on",
-                            value=f"<t:{int(datetime.now(timezone.utc).timestamp())}:F>",
-                            inline=True,
-                        )
-                        log_embed.add_field(
-                            name="Removal reason",
-                            value=removal_reason or "No reason provided",
-                            inline=False,
-                        )
-                        log_embed.add_field(
-                            name="Original timeout reason",
-                            value=_clean_reason(
-                                self._original_timeout_reason(after.guild.id, after.id)
-                            ),
-                            inline=False,
-                        )
-                    log_embed.add_field(
-                        name="Action",
-                        value=action_text,
-                        inline=False,
+                    log_fields.append(("Action", action_text))
+                    log_view = card(
+                        title=log_title,
+                        description=log_description,
+                        fields=log_fields,
+                        footer=f"User: {after.name}",
+                        color=color,
                     )
-                    log_embed.set_footer(text=f"User: {after.name}")
 
                     # Try to send to the dedicated appeals channel or log it
                     appeals_channel = await self._get_appeals_channel(after.guild.id)
                     if appeals_channel and self._guard_appeals_channel(
-                        appeals_channel, context="appeal log embed"
+                        appeals_channel, context="appeal log card"
                     ):
-                        await appeals_channel.send(embed=log_embed, allowed_mentions=discord.AllowedMentions.none())
+                        await appeals_channel.send(view=log_view, allowed_mentions=discord.AllowedMentions.none())
                     else:
-                        print(f"[Appeals] {log_embed.description}")
+                        print(f"[Appeals] {log_description}")
 
             except Exception as e:
                 print(
@@ -2720,64 +2693,43 @@ class Appeals(commands.Cog):
                 # Log the manual removal (moderator, date, reason) to the
                 # appeals channel so staff can audit it.
                 try:
-                    log_embed = discord.Embed(
+                    log_view = card(
                         title="Manual Timeout Removal Detected",
                         description=f"User {after.mention} had their timeout manually removed while having a pending appeal.",
+                        fields=[
+                            ("Timeout removed by", removal_moderator or "Unknown"),
+                            ("Removed on", f"<t:{int(removal_time.timestamp())}:F>"),
+                            ("Removal reason", removal_reason or "No reason provided"),
+                            ("Original timeout reason", _clean_reason(original_timeout_reason)),
+                            ("Appeals auto-approved", f"#{', #'.join(str(a[0]) for a in appeals)}"),
+                        ],
                         color=APPEALS_TIMEOUT_END_COLOR,
-                        timestamp=removal_time,
-                    )
-                    log_embed.add_field(
-                        name="Timeout removed by",
-                        value=removal_moderator or "Unknown",
-                        inline=True,
-                    )
-                    log_embed.add_field(
-                        name="Removed on",
-                        value=f"<t:{int(removal_time.timestamp())}:F>",
-                        inline=True,
-                    )
-                    log_embed.add_field(
-                        name="Removal reason",
-                        value=removal_reason or "No reason provided",
-                        inline=False,
-                    )
-                    log_embed.add_field(
-                        name="Original timeout reason",
-                        value=_clean_reason(original_timeout_reason),
-                        inline=False,
-                    )
-                    log_embed.add_field(
-                        name="Appeals auto-approved",
-                        value=f"#{', #'.join(str(a[0]) for a in appeals)}",
-                        inline=False,
                     )
                     appeals_channel = await self._get_appeals_channel(after.guild.id)
                     if appeals_channel and self._guard_appeals_channel(
-                        appeals_channel, context="appeal log embed"
+                        appeals_channel, context="appeal log card"
                     ):
-                        await appeals_channel.send(embed=log_embed, allowed_mentions=discord.AllowedMentions.none())
+                        await appeals_channel.send(view=log_view, allowed_mentions=discord.AllowedMentions.none())
                 except Exception as e:
                     print(f"[Appeals] Error logging manual timeout removal: {e}")
 
                 # DM the user about the approval, including the moderator,
                 # date and reason for the removal.
                 try:
-                    dm = create_success_embed(
-                        "Appeal Automatically Approved",
-                        f"## Your appeal has been automatically approved\nYour timeout in **{after.guild.name}** has been removed.",
-                        guild_name=after.guild.name,
+                    dm = card(
+                        title="Appeal Automatically Approved",
+                        description=(
+                            f"Your appeal has been automatically approved.\n"
+                            f"Your timeout in **{after.guild.name}** has been removed."
+                        ),
+                        fields=[
+                            ("Removed on", f"<t:{int(removal_time.timestamp())}:F>"),
+                            ("Removal reason", removal_reason or "No reason provided"),
+                        ],
+                        footer=_appeals_footer_text(after.guild.name),
+                        color=APPEALS_ACCEPT_COLOR,
                     )
-                    dm.add_field(
-                        name="Removed on",
-                        value=f"<t:{int(removal_time.timestamp())}:F>",
-                        inline=True,
-                    )
-                    dm.add_field(
-                        name="Removal reason",
-                        value=removal_reason or "No reason provided",
-                        inline=False,
-                    )
-                    await after.send(embed=dm)
+                    await after.send(view=dm)
                 except (
                     discord.Forbidden,
                     discord.NotFound,
@@ -2809,10 +2761,10 @@ class Appeals(commands.Cog):
         """View appeal requests"""
         valid_statuses = ["pending", "approved", "denied", "all"]
         if status not in valid_statuses:
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Invalid Status", f"Valid statuses: {', '.join(valid_statuses)}"
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
 
         conn = sqlite3.connect(DATABASE_NAME)
@@ -2832,8 +2784,8 @@ class Appeals(commands.Cog):
         conn.close()
 
         if not appeals:
-            embed = create_info_embed("No Appeals", f"No {status} appeals found.")
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            view = create_info_embed("No Appeals", f"No {status} appeals found.")
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
 
         # Resolve user display info (cached guild lookups, then fetch_user).
@@ -2890,10 +2842,10 @@ class Appeals(commands.Cog):
         conn.close()
 
         if not result:
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Appeal Not Found", f"No appeal found with ID #{appeal_id}"
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
 
         user_id, reason, status, timestamp, review_reason, reviewed_by, reviewed_at = (
@@ -2908,36 +2860,35 @@ class Appeals(commands.Cog):
             user_info = f"Unknown User ({user_id})"
             account_created = "Unknown"
 
-        embed = discord.Embed(
-            title=f"Appeal #{appeal_id} Details", color=APPEALS_PANEL_COLOR
-        )
-        embed.add_field(name="User", value=user_info, inline=True)
-        embed.add_field(name="Status", value=status.title(), inline=True)
-        embed.add_field(name="Submitted", value=timestamp, inline=True)
-        embed.add_field(name="Account Created", value=account_created, inline=True)
+        fields = [
+            ("User", user_info),
+            ("Status", status.title()),
+            ("Submitted", timestamp),
+            ("Account Created", account_created),
+        ]
         if status in ("approved", "denied"):
             reviewer = f"<@{reviewed_by}>" if reviewed_by else "Unknown"
-            embed.add_field(
-                name="Decision Reason",
-                value=_truncate(str(review_reason or "No reason provided"), 900),
-                inline=False,
+            fields.append(
+                ("Decision Reason", _truncate(str(review_reason or "No reason provided"), 900))
             )
-            embed.add_field(name="Reviewed By", value=reviewer, inline=True)
+            fields.append(("Reviewed By", reviewer))
             if reviewed_at:
-                embed.add_field(
-                    name="Reviewed At",
-                    value=str(reviewed_at),
-                    inline=True,
-                )
-        embed.add_field(
-            name="Appeal Content",
-            value=sanitize_mentions(reason)[:1000] + "..."
-            if len(reason) > 1000
-            else sanitize_mentions(reason),
-            inline=False,
+                fields.append(("Reviewed At", str(reviewed_at)))
+        fields.append(
+            (
+                "Appeal Content",
+                sanitize_mentions(reason)[:1000] + "..."
+                if len(reason) > 1000
+                else sanitize_mentions(reason),
+            )
         )
 
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        view = card(
+            title=f"Appeal #{appeal_id} Details",
+            fields=fields,
+            color=APPEALS_PANEL_COLOR,
+        )
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @commands.hybrid_command(name="appealcancel", aliases=["ac", "cancelappeal"])
     @app_commands.describe()
@@ -2953,23 +2904,17 @@ class Appeals(commands.Cog):
         result = cursor.fetchone()
 
         if not result:
-            embed = create_error_embed(
+            view = create_error_embed(
                 "No Pending Appeal", "You don't have any pending appeals to cancel."
             )
-            await _safe_ctx_send(ctx, embed=embed, ephemeral=True)
+            await _safe_ctx_send(ctx, view=view, ephemeral=True)
             conn.close()
             return
 
         appeal_id = result[0]
 
-        # Ask for confirmation
-        confirm_embed = discord.Embed(
-            title="Cancel Appeal?",
-            description=f"Are you sure you want to cancel appeal **#{appeal_id}**?\nYou can submit a new appeal after this is cancelled.",
-            color=APPEALS_PANEL_COLOR,
-        )
-
-        class CancelConfirmView(discord.ui.View):
+        # Ask for confirmation (Components V2 card with buttons)
+        class CancelConfirmView(discord.ui.LayoutView):
             def __init__(
                 self,
                 cog_ref: "Appeals",
@@ -2983,11 +2928,29 @@ class Appeals(commands.Cog):
                 self.appeal_id_val = appeal_id_val
                 self.user_id_val = user_id
                 self.author_id = author_id
+                container = build_container(
+                    title="Cancel Appeal?",
+                    description=(
+                        f"Are you sure you want to cancel appeal **#{appeal_id_val}**?\n"
+                        "You can submit a new appeal after this is cancelled."
+                    ),
+                    color=APPEALS_PANEL_COLOR,
+                )
+                row = discord.ui.ActionRow()
+                confirm = discord.ui.Button(
+                    label="Yes, Cancel", style=discord.ButtonStyle.red
+                )
+                confirm.callback = self.confirm  # type: ignore[assignment]
+                keep = discord.ui.Button(
+                    label="No, Keep It", style=discord.ButtonStyle.green
+                )
+                keep.callback = self.cancel  # type: ignore[assignment]
+                row.add_item(confirm)
+                row.add_item(keep)
+                container.add_item(row)
+                self.add_item(container)
 
-            @discord.ui.button(label="Yes, Cancel", style=discord.ButtonStyle.red)
-            async def confirm(
-                self, button_interaction: discord.Interaction, button: discord.ui.Button
-            ):
+            async def confirm(self, button_interaction: discord.Interaction):
                 if button_interaction.user.id != self.author_id:
                     await button_interaction.response.send_message(
                         "This button is not for you.", ephemeral=True
@@ -3005,56 +2968,50 @@ class Appeals(commands.Cog):
                 conn.commit()
                 conn.close()
 
-                result_embed = discord.Embed(
+                result_view = card(
                     title="Appeal Cancelled",
-                    description=f"Your appeal **#{self.appeal_id_val}** has been cancelled successfully.\nYou can submit a new appeal at any time.",
-                    color=APPEALS_PANEL_COLOR,
-                )
-                result_embed.set_footer(
-                    text=_appeals_footer_text(
+                    description=(
+                        f"Your appeal **#{self.appeal_id_val}** has been cancelled successfully.\n"
+                        "You can submit a new appeal at any time."
+                    ),
+                    footer=_appeals_footer_text(
                         button_interaction.guild.name
                         if button_interaction.guild
                         else None
-                    )
+                    ),
+                    color=APPEALS_PANEL_COLOR,
                 )
-                result_embed.timestamp = datetime.now(timezone.utc)
                 await button_interaction.response.send_message(
-                    embed=result_embed, ephemeral=True
+                    view=result_view, ephemeral=True
                 )
 
                 print(
                     f"[Appeals] Appeal #{self.appeal_id_val} cancelled by {button_interaction.user} ({self.author_id})"
                 )
 
-            @discord.ui.button(label="No, Keep It", style=discord.ButtonStyle.green)
-            async def cancel(
-                self, button_interaction: discord.Interaction, button: discord.ui.Button
-            ):
+            async def cancel(self, button_interaction: discord.Interaction):
                 if button_interaction.user.id != self.author_id:
                     await button_interaction.response.send_message(
                         "This button is not for you.", ephemeral=True
                     )
                     return
 
-                result_embed = discord.Embed(
+                result_view = card(
                     title="Cancelled",
                     description="Your appeal was not cancelled.",
-                    color=APPEALS_PANEL_COLOR,
-                )
-                result_embed.set_footer(
-                    text=_appeals_footer_text(
+                    footer=_appeals_footer_text(
                         button_interaction.guild.name
                         if button_interaction.guild
                         else None
-                    )
+                    ),
+                    color=APPEALS_PANEL_COLOR,
                 )
-                result_embed.timestamp = datetime.now(timezone.utc)
                 await button_interaction.response.send_message(
-                    embed=result_embed, ephemeral=True
+                    view=result_view, ephemeral=True
                 )
 
         view = CancelConfirmView(self, appeal_id, ctx.author.id, ctx.author.id)
-        await _safe_ctx_send(ctx, embed=confirm_embed, view=view, ephemeral=True)
+        await _safe_ctx_send(ctx, view=view, ephemeral=True)
 
     def cog_unload(self):
         """Cleanup when cog is unloaded"""
@@ -3105,40 +3062,35 @@ class Appeals(commands.Cog):
                         action=discord.AuditLogAction.unban, limit=5
                     ):
                         if entry.target and entry.target.id == user.id:
-                            # Create log message
-                            log_embed = discord.Embed(
+                            # Create log card
+                            log_view = card(
                                 title="Manual Unban Detected",
                                 description=f"User {user.mention} was manually unbanned while having a pending appeal.",
+                                fields=[
+                                    (
+                                        "Unbanned By",
+                                        entry.user.mention if entry.user else "Unknown",
+                                    ),
+                                    ("Appeal ID", f"#{appeal[0]}"),
+                                    (
+                                        "Action",
+                                        "Appeal automatically resolved and buttons disabled",
+                                    ),
+                                ],
+                                footer=f"{_appeals_footer_text(guild.name)} • User: {user.name}",
                                 color=APPEALS_TIMEOUT_END_COLOR,
                             )
-                            log_embed.add_field(
-                                name="Unbanned By",
-                                value=entry.user.mention
-                                if entry.user
-                                else "Unknown",
-                                inline=True,
-                            )
-                            log_embed.add_field(
-                                name="Appeal ID", value=f"#{appeal[0]}", inline=True
-                            )
-                            log_embed.add_field(
-                                name="Action",
-                                value="Appeal automatically resolved and buttons disabled",
-                                inline=False,
-                            )
-                            log_embed.set_footer(
-                                text=f"{_appeals_footer_text(guild.name)} • User: {user.name}"
-                            )
-                            log_embed.timestamp = datetime.now(timezone.utc)
 
                             # Try to send to the dedicated appeals channel or log it
                             appeals_channel = await self._get_appeals_channel(guild.id)
                             if appeals_channel and self._guard_appeals_channel(
-                                appeals_channel, context="appeal log embed"
+                                appeals_channel, context="appeal log card"
                             ):
-                                await appeals_channel.send(embed=log_embed, allowed_mentions=discord.AllowedMentions.none())
+                                await appeals_channel.send(view=log_view, allowed_mentions=discord.AllowedMentions.none())
                             else:
-                                print(f"[Appeals] {log_embed.description}")
+                                print(
+                                    f"[Appeals] User {user.mention} was manually unbanned while having a pending appeal."
+                                )
                             break
                 except Exception as e:
                     print(f"[Appeals] Error checking audit log for unban: {e}")

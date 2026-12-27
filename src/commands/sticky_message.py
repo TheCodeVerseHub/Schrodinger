@@ -8,6 +8,7 @@ import time
 from typing import Optional
 
 from utils.helpers import safe_interaction_reply, sanitize_mentions
+from utils.v2_cards import card
 
 logger = logging.getLogger("codeverse.sticky_message")
 
@@ -95,36 +96,34 @@ class StickyMessageModal(discord.ui.Modal):
             }
 
             # Send confirmation
-            embed = discord.Embed(
+            preview = text[:500] + "..." if len(text) > 500 else text
+            view = card(
                 title="<:greentick:1529045309081256026> Sticky Message Created",
                 description=f"Sticky message has been set in {self.channel.mention}",
-                color=0x00ff00
+                fields=[("Content Preview", preview)],
+                color=0x00FF00,
             )
-
-            # Show preview (truncated if too long)
-            preview = text[:500] + "..." if len(text) > 500 else text
-            embed.add_field(name="Content Preview", value=preview, inline=False)
 
             # The interaction was deferred, so the final response is a followup.
-            await interaction.followup.send(embed=embed, ephemeral=True)
+            await interaction.followup.send(view=view, ephemeral=True)
 
         except discord.Forbidden:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Permission Error",
                 description=f"I don't have permission to send messages in {self.channel.mention}.",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await safe_interaction_reply(interaction, embed=embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
         except Exception as e:
             logger.exception("Failed to create sticky message in channel %s", self.channel.id)
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Error",
                 description=f"Failed to create sticky message: {str(e)}",
-                color=0xff0000
+                color=0xFF0000,
             )
             # safe_interaction_reply picks followup when we already deferred and
             # swallows 10062 if the interaction expired meanwhile.
-            await safe_interaction_reply(interaction, embed=embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
 
 class StickyMessage(commands.Cog):
     """Sticky message system that reposts messages when new messages are sent"""
@@ -182,12 +181,12 @@ class StickyMessage(commands.Cog):
 
         target_channel = channel if isinstance(channel, discord.TextChannel) else (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
         if target_channel is None:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Invalid Channel",
                 description="This command can only be used in text channels.",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
 
         if not isinstance(ctx.author, discord.Member):
@@ -196,23 +195,23 @@ class StickyMessage(commands.Cog):
         
         # Check if user has permissions in the target channel
         if not target_channel.permissions_for(ctx.author).manage_messages:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Permission Denied",
                 description=f"You don't have `Manage Messages` permission in {target_channel.mention}.",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
         
         # Check if bot has permissions in the target channel
         bot_member = guild.me
         if bot_member is None or not target_channel.permissions_for(bot_member).send_messages:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Bot Permission Error",
                 description=f"I don't have permission to send messages in {target_channel.mention}.",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
         
         # Open the modal for creating sticky message
@@ -239,12 +238,12 @@ class StickyMessage(commands.Cog):
 
         target_channel = channel if isinstance(channel, discord.TextChannel) else (ctx.channel if isinstance(ctx.channel, discord.TextChannel) else None)
         if target_channel is None:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Invalid Channel",
                 description="This command can only be used in text channels.",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
 
         if not isinstance(ctx.author, discord.Member):
@@ -253,12 +252,12 @@ class StickyMessage(commands.Cog):
         
         # Check if user has permissions in the target channel
         if not target_channel.permissions_for(ctx.author).manage_messages:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Permission Denied",
                 description=f"You don't have `Manage Messages` permission in {target_channel.mention}.",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
         
         try:
@@ -270,12 +269,12 @@ class StickyMessage(commands.Cog):
             result = cursor.fetchone()
             
             if not result:
-                embed = discord.Embed(
+                view = card(
                     title="<:redtick:1529045360742502481> No Sticky Message",
                     description=f"No sticky message found in {target_channel.mention}.",
-                    color=0xff0000
+                    color=0xFF0000,
                 )
-                await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
                 conn.close()
                 return
             
@@ -299,20 +298,20 @@ class StickyMessage(commands.Cog):
             except (discord.NotFound, discord.Forbidden):
                 pass  # Message might already be deleted or we don't have permission
             
-            embed = discord.Embed(
+            view = card(
                 title="<:greentick:1529045309081256026> Sticky Message Removed",
                 description=f"Sticky message has been removed from {target_channel.mention}.",
-                color=0x00ff00
+                color=0x00FF00,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             
         except Exception as e:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Error",
                 description=f"Failed to remove sticky message: {str(e)}",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @commands.hybrid_command(name="liststicky", aliases=["stickies", "lssticky"])
     @commands.has_permissions(manage_messages=True)
@@ -337,45 +336,44 @@ class StickyMessage(commands.Cog):
             conn.close()
             
             if not results:
-                embed = discord.Embed(
-                    title="📝 Sticky Messages",
+                view = card(
+                    title="Sticky Messages",
                     description="No sticky messages found in this server.",
-                    color=0x0000ff
+                    color=0x0000FF,
                 )
-                await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+                await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
                 return
             
-            embed = discord.Embed(
-                title="📝 Sticky Messages",
-                description=f"Found {len(results)} sticky message(s) in this server:",
-                color=0x0000ff
-            )
-            
-            for channel_id, content, _created_at in results[:10]:  # Limit to 10 for embed limits
+            fields = []
+            for channel_id, content, _created_at in results[:10]:  # Limit to 10 for readability
                 channel = self.bot.get_channel(channel_id)
                 channel_name = channel.mention if channel else f"<#{channel_id}> (deleted)"
                 
                 # Truncate content for display
                 display_content = content[:100] + "..." if len(content) > 100 else content
                 
-                embed.add_field(
-                    name=f"🔗 {channel_name}",
-                    value=f"```{display_content}```",
-                    inline=False
-                )
+                fields.append((channel_name, f"```{display_content}```"))
             
+            footer = None
             if len(results) > 10:
-                embed.set_footer(text=f"Showing first 10 of {len(results)} sticky messages")
+                footer = f"Showing first 10 of {len(results)} sticky messages"
             
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            view = card(
+                title="Sticky Messages",
+                description=f"Found {len(results)} sticky message(s) in this server:",
+                fields=fields,
+                footer=footer,
+                color=0x0000FF,
+            )
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             
         except Exception as e:
-            embed = discord.Embed(
+            view = card(
                 title="<:redtick:1529045360742502481> Error",
                 description=f"Failed to list sticky messages: {str(e)}",
-                color=0xff0000
+                color=0xFF0000,
             )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @commands.Cog.listener()
     async def on_message(self, message):

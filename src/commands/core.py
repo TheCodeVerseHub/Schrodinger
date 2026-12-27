@@ -4,6 +4,7 @@ from discord import app_commands
 from datetime import datetime, timezone
 from typing import Optional
 from utils.json_store import get_guild_prefix, set_guild_prefix
+from utils.v2_cards import card
 from commands.help_menu import send_help_menu
 from config import REPORT_CHANNEL_ID
 
@@ -123,12 +124,12 @@ class Core(commands.Cog):
     async def ping(self, ctx: commands.Context):
         """Latency check."""
         latency_ms = round(self.bot.latency * 1000)
-        embed = discord.Embed(
-            title="Connection Status", 
+        view = card(
+            title="Connection Status",
             description=f"WebSocket Latency: {latency_ms}ms",
-            color=0x00ff00
+            color=0x00FF00,
         )
-        await ctx.reply(embed=embed, mention_author=False)
+        await ctx.reply(view=view, mention_author=False)
 
     @commands.hybrid_command(
         name="get-user-id",
@@ -166,19 +167,26 @@ class Core(commands.Cog):
              # Fallback or error if channel is not a text channel
              return
 
-        embed = discord.Embed(title=" User Report", color=discord.Color.red(), timestamp=datetime.now(timezone.utc))
-        embed.add_field(name="Reporter", value=f"{reporter.mention} ({reporter.id})", inline=False)
-        embed.add_field(name="Reported User", value=f"{message.author.mention} ({message.author.id})", inline=False)
-        embed.add_field(name="Channel", value=f"{message.channel.mention}", inline=True)
-        embed.add_field(name="Message Link", value=f"[Jump to Message]({message.jump_url})", inline=True)
-        embed.add_field(name="Content", value=message.content[:1024] or "[No Content/Attachment]", inline=False)
-        
+        image_url = None
         if message.attachments:
-            embed.set_image(url=message.attachments[0].url)
+            image_url = message.attachments[0].url
 
-        await report_channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        view = card(
+            title="User Report",
+            fields=[
+                ("Reporter", f"{reporter.mention} ({reporter.id})"),
+                ("Reported User", f"{message.author.mention} ({message.author.id})"),
+                ("Channel", f"{message.channel.mention}"),
+                ("Message Link", f"[Jump to Message]({message.jump_url})"),
+                ("Content", message.content[:1024] or "[No Content/Attachment]"),
+            ],
+            color=discord.Color.red(),
+            image_url=image_url,
+        )
+
+        await report_channel.send(view=view, allowed_mentions=discord.AllowedMentions.none())
         
-        success_msg = " Report sent to moderators."
+        success_msg = "Report sent to moderators."
         if isinstance(interaction_or_ctx, commands.Context):
             await interaction_or_ctx.reply(success_msg, ephemeral=True)
         else:

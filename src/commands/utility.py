@@ -4,6 +4,7 @@ from discord import app_commands  # type: ignore[import-not-found]
 from typing import Optional
 
 from utils.helpers import safe_interaction_reply
+from utils.v2_cards import card
 from .embed_builder import EmbedBuilderDashboard
 
 
@@ -39,13 +40,13 @@ class EmbedBuilder(commands.Cog):
             )
             await interaction.response.send_message(view=view, ephemeral=True)
         except Exception as e:
-            error_embed = discord.Embed(
-                title="❌ Error Opening Embed Builder",
+            view = card(
+                title="Error Opening Embed Builder",
                 description=f"Error: {str(e)}",
-                color=discord.Color.red()
+                color=discord.Color.red(),
             )
             # Safe: handles already-responded/expired interactions (10062).
-            await safe_interaction_reply(interaction, embed=error_embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
 
     @app_commands.command(
         name="editembed",
@@ -125,31 +126,31 @@ class EmbedBuilder(commands.Cog):
                      webhook = next((w for w in webhooks if w.id == target_message.webhook_id and (w.user and w.user.id == interaction.client.user.id)), None) if interaction.client.user else None
 
             if not is_webhook and (not interaction.client.user or target_message.author.id != interaction.client.user.id):
-                error_embed = discord.Embed(
-                    title="❌ Cannot Edit Message",
+                view = card(
+                    title="Cannot Edit Message",
                     description="I can only edit messages that I sent myself.",
-                    color=discord.Color.red()
+                    color=discord.Color.red(),
                 )
-                await interaction.response.send_message(embed=error_embed, ephemeral=True)
+                await interaction.response.send_message(view=view, ephemeral=True)
                 return
 
             if is_webhook and not webhook:
-                 error_embed = discord.Embed(
-                    title="❌ Cannot Edit Message",
+                 view = card(
+                    title="Cannot Edit Message",
                     description="This webhook message doesn't seem to belong to me or I don't have access to it.",
-                    color=discord.Color.red()
+                    color=discord.Color.red(),
                 )
-                 await interaction.response.send_message(embed=error_embed, ephemeral=True)
+                 await interaction.response.send_message(view=view, ephemeral=True)
                  return
 
             # Check if the message has an embed
             if not target_message.embeds:
-                error_embed = discord.Embed(
-                    title="❌ No Embed Found",
+                view = card(
+                    title="No Embed Found",
                     description="The specified message doesn't contain any embeds to edit.",
-                    color=discord.Color.red()
+                    color=discord.Color.red(),
                 )
-                await interaction.response.send_message(embed=error_embed, ephemeral=True)
+                await interaction.response.send_message(view=view, ephemeral=True)
                 return
 
             # Get the first embed from the message
@@ -166,23 +167,23 @@ class EmbedBuilder(commands.Cog):
             await interaction.response.send_message(view=builder, ephemeral=True)
 
         except ValueError as e:
-            error_embed = discord.Embed(
-                title="❌ Invalid Input",
+            view = card(
+                title="Invalid Input",
                 description=f"Error: {str(e)}\n\n**Usage Examples:**\n"
                            f"• `/editembed message_id:123456789`\n"
                            f"• `/editembed message_url:https://discord.com/channels/.../.../.../`\n"
                            f"• Right-click message → Copy Message Link",
-                color=discord.Color.red()
+                color=discord.Color.red(),
             )
             # Safe: handles already-responded/expired interactions (10062).
-            await safe_interaction_reply(interaction, embed=error_embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
         except Exception as e:
-            error_embed = discord.Embed(
-                title="❌ Error Opening Embed Editor",
+            view = card(
+                title="Error Opening Embed Editor",
                 description=f"Error: {str(e)}",
-                color=discord.Color.red()
+                color=discord.Color.red(),
             )
-            await safe_interaction_reply(interaction, embed=error_embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
 
     def _prefill_embed_builder(self, builder, message, embed):
         """Pre-fill a builder with the contents of an existing embed/message."""

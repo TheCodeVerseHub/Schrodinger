@@ -1,6 +1,8 @@
 import discord
 from discord.ext import commands
 
+from utils.v2_cards import card
+
 
 class RulesCog(commands.Cog):
     """Commands for displaying server rules."""
@@ -111,8 +113,8 @@ class RulesCog(commands.Cog):
             text = rule_content
             if rule_key == "tldr":
                 text = f"*{self.intro}*\n\n{text}"
-            embed = discord.Embed(description=text, color=discord.Color.blue())
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            view = card(description=text, color=discord.Color.blue())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
         else:
             await ctx.send(f"Rule `{rule_key}` not found.", allowed_mentions=discord.AllowedMentions.none())
 

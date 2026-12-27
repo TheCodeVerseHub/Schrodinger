@@ -7,6 +7,7 @@ import logging
 from config import DATABASE_NAME
 from utils.embeds import create_info_embed, create_success_embed, create_error_embed
 from utils.helpers import safe_interaction_reply
+from utils.v2_cards import BRAND_COLOR, build_container, card
 
 logger = logging.getLogger(__name__)
 
@@ -40,39 +41,65 @@ class PermissionSelect(discord.ui.Select):
             conn.commit()
             conn.close()
             
-            embed = create_success_embed("Role Created", f"Permit role **{self.role_name}** created with permissions: {', '.join(self.values)}")
-            await safe_interaction_reply(interaction, embed=embed)
+            view = create_success_embed("Role Created", f"Permit role **{self.role_name}** created with permissions: {', '.join(self.values)}")
+            await safe_interaction_reply(interaction, view=view)
             
             # Disable view
             if self.view:
                 self.view.stop()
         except Exception as e:
             logger.error(f"Error creating permit role: {e}")
-            embed = create_error_embed("Creation Failed", f"Database error: {e}")
-            await safe_interaction_reply(interaction, embed=embed, ephemeral=True)
+            view = create_error_embed("Creation Failed", f"Database error: {e}")
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
 
-class PermitView(discord.ui.View):
+class PermitView(discord.ui.LayoutView):
     def __init__(self, role_name: str):
-        super().__init__()
-        self.add_item(PermissionSelect(role_name))
+        super().__init__(timeout=180)
+        container = build_container(
+            title="Create Permit Role",
+            description=f"Select permissions for **{role_name}** below:",
+            color=0x00AAFF,
+        )
+        row = discord.ui.ActionRow()
+        row.add_item(PermissionSelect(role_name))
+        container.add_item(row)
+        self.add_item(container)
 
-class PermitDeleteConfirmView(discord.ui.View):
+class PermitDeleteConfirmView(discord.ui.LayoutView):
     """Confirmation prompt before permanently deleting a permit role."""
 
-    def __init__(self, role_name: str, guild_id: int):
+    def __init__(self, role_name: str, guild_id: int, description: str = ""):
         super().__init__(timeout=60)
         self.role_name = role_name
         self.guild_id = guild_id
+        self.message = None
+        container = build_container(
+            title="Confirm Deletion",
+            description=description
+            or f"Are you sure you want to permanently delete permit role **{role_name}**?",
+            color=0x00AAFF,
+        )
+        row = discord.ui.ActionRow()
+        delete = discord.ui.Button(label="Delete", style=discord.ButtonStyle.danger)
+        delete.callback = self.confirm_delete  # type: ignore[assignment]
+        cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
+        cancel.callback = self.cancel_delete  # type: ignore[assignment]
+        row.add_item(delete)
+        row.add_item(cancel)
+        container.add_item(row)
+        self.add_item(container)
 
-    @discord.ui.button(label="Delete", style=discord.ButtonStyle.danger)
-    async def confirm_delete(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
+    def _disable_buttons(self) -> None:
+        for item in self.walk_children():
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
+
+    async def confirm_delete(self, interaction: discord.Interaction):
         # Only administrators (the same group that can invoke the command) may confirm.
         perms = getattr(interaction.user, "guild_permissions", None)
         if perms is None or not perms.administrator:
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "No Permission", "Only administrators can confirm this action."
                 ),
                 ephemeral=True,
@@ -98,81 +125,83 @@ class PermitDeleteConfirmView(discord.ui.View):
             conn.close()
         except Exception as e:
             logger.error(f"Error deleting permit role: {e}")
-            embed = create_error_embed("Deletion Failed", f"Database error: {e}")
+            view = create_error_embed("Deletion Failed", f"Database error: {e}")
             self.stop()
-            await safe_interaction_reply(interaction, embed=embed, ephemeral=True)
+            await safe_interaction_reply(interaction, view=view, ephemeral=True)
             return
 
-        embed = create_success_embed(
+        view = create_success_embed(
             "Permit Role Deleted",
             f"Permit role **{self.role_name}** and all of its assignments were deleted.",
         )
         try:
-            await interaction.response.edit_message(embed=embed, view=None)
+            await interaction.response.edit_message(view=view)
         except (discord.NotFound, discord.HTTPException) as e:
             logger.warning(f"Could not edit permit delete confirmation: {e}")
 
-    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
-    async def cancel_delete(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        embed = create_info_embed(
+    async def cancel_delete(self, interaction: discord.Interaction):
+        view = create_info_embed(
             "Cancelled", f"Permit role **{self.role_name}** was not deleted."
         )
         try:
-            await interaction.response.edit_message(embed=embed, view=None)
+            await interaction.response.edit_message(view=view)
         except (discord.NotFound, discord.HTTPException) as e:
             logger.warning(f"Could not edit permit cancel confirmation: {e}")
 
     async def on_timeout(self) -> None:
-        for item in self.children:
-            item.disabled = True
-        message = getattr(self, "message", None)
-        if message is not None:
+        self._disable_buttons()
+        if self.message is not None:
             try:
-                await message.edit(view=self)
+                await self.message.edit(view=self)
             except Exception:
                 pass
 
-class PermitListPaginator(discord.ui.View):
+
+class PermitListPaginator(discord.ui.LayoutView):
     """Paginated view for the `/permit check-all` output."""
 
-    def __init__(self, embeds: list[discord.Embed]):
+    def __init__(self, containers: list[discord.ui.Container]):
         super().__init__(timeout=180)
-        self.embeds = embeds
+        self.containers = containers
         self.page = 0
+        self.message = None
+        self._render()
 
-    @discord.ui.button(label="◀", style=discord.ButtonStyle.primary)
-    async def prev_page(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        self.page = (self.page - 1) % len(self.embeds)
+    def _render(self) -> None:
+        self.clear_items()
+        self.add_item(self.containers[self.page])
+        row = discord.ui.ActionRow()
+        prev = discord.ui.Button(label="◀", style=discord.ButtonStyle.primary)
+        prev.callback = self.prev_page  # type: ignore[assignment]
+        nxt = discord.ui.Button(label="▶", style=discord.ButtonStyle.primary)
+        nxt.callback = self.next_page  # type: ignore[assignment]
+        row.add_item(prev)
+        row.add_item(nxt)
+        self.add_item(row)
+
+    async def prev_page(self, interaction: discord.Interaction):
+        self.page = (self.page - 1) % len(self.containers)
+        self._render()
         try:
-            await interaction.response.edit_message(
-                embed=self.embeds[self.page], view=self
-            )
+            await interaction.response.edit_message(view=self)
         except (discord.NotFound, discord.HTTPException) as e:
             logger.warning(f"Could not edit permit list page: {e}")
 
-    @discord.ui.button(label="▶", style=discord.ButtonStyle.primary)
-    async def next_page(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        self.page = (self.page + 1) % len(self.embeds)
+    async def next_page(self, interaction: discord.Interaction):
+        self.page = (self.page + 1) % len(self.containers)
+        self._render()
         try:
-            await interaction.response.edit_message(
-                embed=self.embeds[self.page], view=self
-            )
+            await interaction.response.edit_message(view=self)
         except (discord.NotFound, discord.HTTPException) as e:
             logger.warning(f"Could not edit permit list page: {e}")
 
     async def on_timeout(self) -> None:
-        for item in self.children:
-            item.disabled = True
-        message = getattr(self, "message", None)
-        if message is not None:
+        for item in self.walk_children():
+            if isinstance(item, discord.ui.Button):
+                item.disabled = True
+        if self.message is not None:
             try:
-                await message.edit(view=self)
+                await self.message.edit(view=self)
             except Exception:
                 pass
 
@@ -218,8 +247,7 @@ class PermitSystem(commands.Cog):
     async def permit_new(self, interaction: discord.Interaction, name: str):
         """Create a new permit role and select permissions"""
         view = PermitView(name)
-        embed = discord.Embed(title="Create Permit Role", description=f"Select permissions for **{name}** below:", color=0x00aaff)
-        await interaction.response.send_message(embed=embed, view=view)
+        await interaction.response.send_message(view=view)
 
     @permit_group.command(name="add")
     @app_commands.describe(member="Member to assign the permit role to", role_name="Name of the permit role")
@@ -233,8 +261,8 @@ class PermitSystem(commands.Cog):
         cursor.execute("SELECT 1 FROM permit_roles WHERE name = ? AND guild_id = ?", (role_name, interaction.guild_id))
         if not cursor.fetchone():
             conn.close()
-            embed = create_error_embed("Role Not Found", f"Permit role **{role_name}** does not exist.")
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            view = create_error_embed("Role Not Found", f"Permit role **{role_name}** does not exist.")
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
         cursor.execute("INSERT OR IGNORE INTO permit_assignments (user_id, role_name, guild_id) VALUES (?, ?, ?)", 
@@ -242,8 +270,8 @@ class PermitSystem(commands.Cog):
         conn.commit()
         conn.close()
         
-        embed = create_success_embed("Permit Added", f"Added **{role_name}** permit to {member.mention}.")
-        await interaction.response.send_message(embed=embed)
+        view = create_success_embed("Permit Added", f"Added **{role_name}** permit to {member.mention}.")
+        await interaction.response.send_message(view=view)
 
     @permit_group.command(name="list")
     async def permit_list(self, interaction: discord.Interaction):
@@ -259,8 +287,8 @@ class PermitSystem(commands.Cog):
             return
 
         role_list = "\n".join([r[0] for r in roles])
-        embed = discord.Embed(title="Permit Roles", description=role_list, color=0x00aaff)
-        await interaction.response.send_message(embed=embed)
+        view = card(title="Permit Roles", description=role_list, color=0x00AAFF)
+        await interaction.response.send_message(view=view)
 
     @commands.command(name="permits", aliases=["permit", "perm"])
     @commands.guild_only()
@@ -278,12 +306,11 @@ class PermitSystem(commands.Cog):
 
         if not permit_names:
             conn.close()
-            container = discord.ui.Container(accent_color=discord.Color(0x5865F2))
-            container.add_item(discord.ui.TextDisplay("## Permits"))
-            container.add_item(discord.ui.Separator())
-            container.add_item(discord.ui.TextDisplay("No permits have been created yet. Use `/permit new` to create one."))
-            view = discord.ui.LayoutView(timeout=None)
-            view.add_item(container)
+            view = card(
+                title="Permits",
+                description="No permits have been created yet. Use `/permit new` to create one.",
+                color=BRAND_COLOR,
+            )
             await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
             return
 
@@ -354,8 +381,8 @@ class PermitSystem(commands.Cog):
         for role, perms in perm_map.items():
             desc += f"**{role}**: {', '.join(perms)}\n"
             
-        embed = discord.Embed(title=f"Permits for {member.mention}", description=desc, color=0x00aaff)
-        await interaction.response.send_message(embed=embed)
+        view = card(title=f"Permits for {member.mention}", description=desc, color=0x00AAFF)
+        await interaction.response.send_message(view=view)
 
     async def _permit_role_autocomplete(
         self, interaction: discord.Interaction, current: str
@@ -388,10 +415,10 @@ class PermitSystem(commands.Cog):
         )
         if not cursor.fetchone():
             conn.close()
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Role Not Found", f"Permit role **{role_name}** does not exist."
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
         cursor.execute(
@@ -409,9 +436,8 @@ class PermitSystem(commands.Cog):
                 "and will lose access to it."
             )
 
-        view = PermitDeleteConfirmView(role_name, interaction.guild_id)
-        embed = create_info_embed("Confirm Deletion", description)
-        message = await interaction.response.send_message(embed=embed, view=view)
+        view = PermitDeleteConfirmView(role_name, interaction.guild_id, description)
+        message = await interaction.response.send_message(view=view)
         view.message = message
 
     @permit_group.command(name="rename")
@@ -427,16 +453,16 @@ class PermitSystem(commands.Cog):
         """Rename a permit role (applies to every user assigned to it)"""
         new_name = new_name.strip()
         if not new_name:
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Invalid Name", "The new name cannot be empty."
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
         if new_name.lower() == role_name.lower():
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Nothing to Rename", f"**{role_name}** already has that name."
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
         conn = sqlite3.connect(DATABASE_NAME)
@@ -447,10 +473,10 @@ class PermitSystem(commands.Cog):
         )
         if not cursor.fetchone():
             conn.close()
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Role Not Found", f"Permit role **{role_name}** does not exist."
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
         # Case-insensitive collision check (SQLite compares TEXT case-sensitively,
@@ -461,11 +487,11 @@ class PermitSystem(commands.Cog):
         existing_names = [row[0] for row in cursor.fetchall()]
         if any(n != role_name and n.lower() == new_name.lower() for n in existing_names):
             conn.close()
-            embed = create_error_embed(
+            view = create_error_embed(
                 "Name Taken",
                 f"A permit role named **{new_name}** already exists in this server.",
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
         try:
@@ -490,15 +516,15 @@ class PermitSystem(commands.Cog):
         except Exception as e:
             conn.close()
             logger.error(f"Error renaming permit role: {e}")
-            embed = create_error_embed("Rename Failed", f"Database error: {e}")
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            view = create_error_embed("Rename Failed", f"Database error: {e}")
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
-        embed = create_success_embed(
+        view = create_success_embed(
             "Permit Role Renamed",
             f"Permit role **{role_name}** renamed to **{new_name}**.",
         )
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(view=view)
 
     @permit_group.command(name="check-all")
     async def permit_check_all(self, interaction: discord.Interaction):
@@ -520,10 +546,10 @@ class PermitSystem(commands.Cog):
         conn.close()
 
         if not rows:
-            embed = create_info_embed(
+            view = create_info_embed(
                 "No Permits", "No users have any permits in this server yet."
             )
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            await interaction.response.send_message(view=view, ephemeral=True)
             return
 
         # Group per user: user_id -> {role_name: [permissions]}
@@ -549,31 +575,31 @@ class PermitSystem(commands.Cog):
 
         # Build pages of up to 6 users each
         per_page = 6
-        embeds: list[discord.Embed] = []
+        total_pages = (len(user_entries) + per_page - 1) // per_page
+        containers: list[discord.ui.Container] = []
         for page_index in range(0, len(user_entries), per_page):
             page_entries = user_entries[page_index : page_index + per_page]
-            embed = discord.Embed(
-                title="Permit Holders",
-                description=(
-                    f"All **{len(user_entries)}** "
-                    f"user{'s' if len(user_entries) != 1 else ''} with permits."
-                ),
-                color=0x00aaff,
+            containers.append(
+                build_container(
+                    title="Permit Holders",
+                    description=(
+                        f"All **{len(user_entries)}** "
+                        f"user{'s' if len(user_entries) != 1 else ''} with permits."
+                    ),
+                    fields=page_entries,
+                    footer=f"Page {page_index // per_page + 1}/{total_pages}",
+                    color=0x00AAFF,
+                )
             )
-            for label, body in page_entries:
-                embed.add_field(name=label, value=body, inline=False)
-            embed.set_footer(
-                text=f"Page {page_index // per_page + 1}/"
-                f"{(len(user_entries) + per_page - 1) // per_page}"
-            )
-            embeds.append(embed)
 
-        if len(embeds) == 1:
-            await interaction.response.send_message(embed=embeds[0])
+        if len(containers) == 1:
+            view = discord.ui.LayoutView(timeout=None)
+            view.add_item(containers[0])
+            await interaction.response.send_message(view=view)
             return
 
-        view = PermitListPaginator(embeds)
-        message = await interaction.response.send_message(embed=embeds[0], view=view)
+        view = PermitListPaginator(containers)
+        message = await interaction.response.send_message(view=view)
         view.message = message
 
     def check_permit(self, user_id: int, guild_id: int, permission: str) -> bool:

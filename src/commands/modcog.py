@@ -12,6 +12,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional, Union, Any, cast
 from collections.abc import Awaitable, Callable
 from utils.helpers import safe_send, register_mod_action, discard_mod_action
+from utils.v2_cards import build_container, card
 from config import (
     BOT_OWNER_ID,
     MODERATION_ROLE_ID,
@@ -631,24 +632,22 @@ class ModCog(commands.Cog):
         if current_chunk:
             chunks.append(current_chunk)
 
-        embeds: list[discord.Embed] = []
         total = len(timed_out_members)
         for index, chunk in enumerate(chunks, start=1):
             description = "\n".join(
                 f"• {member.mention} - until <t:{int(until.timestamp())}:F> (<t:{int(until.timestamp())}:R>)"
                 for member, until in chunk
             )
-            embed = discord.Embed(
+            footer = f"{total} member{'s' if total != 1 else ''} timed out"
+            if len(chunks) > 1:
+                footer = f"Page {index}/{len(chunks)} • {footer}"
+            view = card(
                 title="Currently Timed Out Members",
                 description=description,
+                footer=footer,
                 color=discord.Color.orange(),
             )
-            embed.set_footer(text=f"{total} member{'s' if total != 1 else ''} timed out")
-            if len(chunks) > 1:
-                embed.set_author(text=f"Page {index}/{len(chunks)}")
-            embeds.append(embed)
-
-        await ctx.send(embeds=embeds, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @commands.hybrid_command(name="slowmode", aliases=["sm", "ratelimit"], help="View or set slowmode delay for the current channel")
     @app_commands.describe(seconds="Slowmode delay in seconds (0 to disable, max 21600)")
@@ -936,39 +935,40 @@ class ModCog(commands.Cog):
             f"on #{channel_to_nuke.name} ({channel_to_nuke.id}) in {ctx.guild.name}"
         )
 
-        # 8. Build the nuke embed with details
-        embed = discord.Embed(
+        # 8. Build the nuke confirmation card with details
+        nuke_fields = [
+            ("Channel", f"{channel_to_nuke.mention} (`{channel_to_nuke.id}`)"),
+            ("Category", category),
+            ("Created", created),
+            ("Messages", f"~{msg_count}"),
+            ("Threads", str(thread_count)),
+            ("Pending Invites", str(invite_count)),
+        ]
+        if topic != "None":
+            nuke_fields.append(("Topic", topic))
+        nuke_fields.append(
+            (
+                "What Happens",
+                "1. Delete all messages and pins\n"
+                "2. Delete all active threads\n"
+                "3. Revoke all pending invites\n"
+                "4. Clone channel (preserves permissions, position, category)\n"
+                "5. Delete original channel",
+            )
+        )
+        view = card(
             title="Channel Nuke",
             description=(
                 f"You are about to **permanently destroy** {channel_to_nuke.mention}.\n\n"
                 "All messages, pins, threads, and invites will be **irreversibly deleted**."
             ),
-            color=discord.Color(0xED4245),
-            timestamp=datetime.now(timezone.utc),
+            fields=nuke_fields,
+            footer=f"Requested by {ctx.author.mention}",
+            color=0xED4245,
         )
-        embed.add_field(name="Channel", value=f"{channel_to_nuke.mention} (`{channel_to_nuke.id}`)", inline=False)
-        embed.add_field(name="Category", value=category, inline=True)
-        embed.add_field(name="Created", value=created, inline=True)
-        embed.add_field(name="Messages", value=f"~{msg_count}", inline=True)
-        embed.add_field(name="Threads", value=str(thread_count), inline=True)
-        embed.add_field(name="Pending Invites", value=str(invite_count), inline=True)
-        if topic != "None":
-            embed.add_field(name="Topic", value=topic, inline=False)
-        embed.add_field(
-            name="What Happens",
-            value=(
-                "1. Delete all messages and pins\n"
-                "2. Delete all active threads\n"
-                "3. Revoke all pending invites\n"
-                "4. Clone channel (preserves permissions, position, category)\n"
-                "5. Delete original channel"
-            ),
-            inline=False,
-        )
-        embed.set_footer(text=f"Requested by {ctx.author.mention}")
 
-        # 9. Send the embed and add reaction buttons
-        confirm_msg = await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        # 9. Send the card and add reaction buttons
+        confirm_msg = await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
         try:
             await confirm_msg.add_reaction("\u2705")  # green tick
             await confirm_msg.add_reaction("\u274c")  # red cross
@@ -987,10 +987,10 @@ class ModCog(commands.Cog):
                 await confirm_msg.clear_reactions()
             except discord.Forbidden:
                 pass
-            await confirm_msg.edit(embed=discord.Embed(
+            await confirm_msg.edit(view=card(
                 title="Nuke Cancelled",
                 description="Confirmation timed out after 30 seconds.",
-                color=discord.Color(0x99AAB5),
+                color=0x99AAB5,
             ))
             return
 
@@ -1000,10 +1000,10 @@ class ModCog(commands.Cog):
                 await confirm_msg.clear_reactions()
             except discord.Forbidden:
                 pass
-            await confirm_msg.edit(embed=discord.Embed(
+            await confirm_msg.edit(view=card(
                 title="Nuke Cancelled",
                 description="No changes were made to the channel.",
-                color=discord.Color(0x57F287),
+                color=0x57F287,
             ))
             return
 
@@ -1034,29 +1034,22 @@ class ModCog(commands.Cog):
                 pass
             return
 
-        # 13. Send success embed with nuclear bomb gif in the recreated channel
-        success_embed = discord.Embed(
+        # 13. Send success card with nuclear bomb gif in the recreated channel
+        success_view = card(
             title="Nuked",
             description=(
                 "This channel has been completely reset.\n"
                 "All previous messages, pins, and threads have been permanently deleted."
             ),
-            color=discord.Color(0x57F287),
-            timestamp=datetime.now(timezone.utc),
-        )
-        success_embed.set_image(url="https://media.tenor.com/images/40f540506e13b53c2f44615a168923f8/tenor.gif")
-        success_embed.add_field(
-            name="Moderator",
-            value=ctx.author.mention,
-            inline=True,
-        )
-        success_embed.add_field(
-            name="Channel",
-            value=new_channel.mention,
-            inline=True,
+            fields=[
+                ("Moderator", ctx.author.mention),
+                ("Channel", new_channel.mention),
+            ],
+            color=0x57F287,
+            image_url="https://media.tenor.com/images/40f540506e13b53c2f44615a168923f8/tenor.gif",
         )
         try:
-            await new_channel.send(embed=success_embed, allowed_mentions=discord.AllowedMentions.none())
+            await new_channel.send(view=success_view, allowed_mentions=discord.AllowedMentions.none())
         except discord.ForForbidden:
             pass
 
@@ -1162,44 +1155,32 @@ class ModCog(commands.Cog):
         target_user = user if user is not None else ctx.author
         assert ctx.guild is not None
         
-        embed = discord.Embed(
-            title=f"User Information: {target_user}",
-            color=target_user.color if isinstance(target_user, discord.Member) and target_user.color != discord.Color.default() else discord.Color.blue(),
-            timestamp=datetime.now(tz=timezone.utc)
-        )
-        
-        if target_user.avatar:
-            embed.set_thumbnail(url=target_user.avatar.url)
-        
-        # Basic Info
-        embed.add_field(name="Username", value=str(target_user), inline=True)
-        embed.add_field(name="User ID", value=f"`{target_user.id}`", inline=True)
-        embed.add_field(name="Bot", value="Yes" if target_user.bot else "No", inline=True)
-        
-        # Account Creation
-        embed.add_field(
-            name="Account Created",
-            value=f"<t:{int(target_user.created_at.timestamp())}:F>\n(<t:{int(target_user.created_at.timestamp())}:R>)",
-            inline=False
-        )
+        fields = [
+            ("Username", str(target_user)),
+            ("User ID", f"`{target_user.id}`"),
+            ("Bot", "Yes" if target_user.bot else "No"),
+            (
+                "Account Created",
+                f"<t:{int(target_user.created_at.timestamp())}:F>\n(<t:{int(target_user.created_at.timestamp())}:R>)",
+            ),
+        ]
         
         # Member-specific info
         if isinstance(target_user, discord.Member):
             # Join date
             if target_user.joined_at:
-                embed.add_field(
-                    name="Joined Server",
-                    value=f"<t:{int(target_user.joined_at.timestamp())}:F>\n(<t:{int(target_user.joined_at.timestamp())}:R>)",
-                    inline=False
+                fields.append(
+                    (
+                        "Joined Server",
+                        f"<t:{int(target_user.joined_at.timestamp())}:F>\n(<t:{int(target_user.joined_at.timestamp())}:R>)",
+                    )
                 )
             
             # Roles
             if len(target_user.roles) > 1:
                 roles = [role.mention for role in reversed(target_user.roles[1:])][:20]
-                embed.add_field(
-                    name=f"Roles [{len(target_user.roles) - 1}]",
-                    value=" ".join(roles) if roles else "None",
-                    inline=False
+                fields.append(
+                    (f"Roles [{len(target_user.roles) - 1}]", " ".join(roles) if roles else "None")
                 )
             
             # Status
@@ -1209,29 +1190,36 @@ class ModCog(commands.Cog):
                 discord.Status.dnd: "Do Not Disturb",
                 discord.Status.offline: "Offline"
             }
-            embed.add_field(name="Status", value=status_emoji.get(target_user.status, "Unknown"), inline=True)
+            fields.append(("Status", status_emoji.get(target_user.status, "Unknown")))
             
             # Highest role
             if target_user.top_role != ctx.guild.default_role:
-                embed.add_field(name="⬆Highest Role", value=target_user.top_role.mention, inline=True)
+                fields.append(("Highest Role", target_user.top_role.mention))
             
             # Boost status
             if target_user.premium_since:
-                embed.add_field(
-                    name="Boosting Since",
-                    value=f"<t:{int(target_user.premium_since.timestamp())}:R>",
-                    inline=True
+                fields.append(
+                    ("Boosting Since", f"<t:{int(target_user.premium_since.timestamp())}:R>")
                 )
             
             # Timeout status
             if target_user.timed_out_until:
-                embed.add_field(
-                    name="Timed Out Until",
-                    value=f"<t:{int(target_user.timed_out_until.timestamp())}:F>",
-                    inline=False
+                fields.append(
+                    ("Timed Out Until", f"<t:{int(target_user.timed_out_until.timestamp())}:F>")
                 )
         
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        color = (
+            target_user.color
+            if isinstance(target_user, discord.Member) and target_user.color != discord.Color.default()
+            else discord.Color.blue()
+        )
+        view = card(
+            title=f"User Information: {target_user}",
+            fields=fields,
+            color=color,
+            thumbnail_url=target_user.avatar.url if target_user.avatar else None,
+        )
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
     
     @commands.hybrid_command(name="avatar", aliases=["pfp", "av"], help="Get a user's avatar")
     @app_commands.describe(user="User to get avatar from (defaults to yourself)")
@@ -1239,18 +1227,26 @@ class ModCog(commands.Cog):
         """Get a user's avatar in high resolution"""
         target_user = user if user is not None else ctx.author
         
-        embed = discord.Embed(
-            title=f"{target_user}'s Avatar",
-            color=discord.Color.blue()
-        )
-        
         if target_user.avatar:
-            embed.set_image(url=target_user.avatar.url)
-            embed.add_field(name="Links", value=f"[PNG]({target_user.avatar.replace(format='png', size=1024).url}) | [JPG]({target_user.avatar.replace(format='jpg', size=1024).url}) | [WEBP]({target_user.avatar.replace(format='webp', size=1024).url})", inline=False)
+            links = (
+                f"[PNG]({target_user.avatar.replace(format='png', size=1024).url}) | "
+                f"[JPG]({target_user.avatar.replace(format='jpg', size=1024).url}) | "
+                f"[WEBP]({target_user.avatar.replace(format='webp', size=1024).url})"
+            )
+            view = card(
+                title=f"{target_user}'s Avatar",
+                fields=[("Links", links)],
+                color=discord.Color.blue(),
+                image_url=target_user.avatar.url,
+            )
         else:
-            embed.description = "This user has no custom avatar."
+            view = card(
+                title=f"{target_user}'s Avatar",
+                description="This user has no custom avatar.",
+                color=discord.Color.blue(),
+            )
         
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
     
     @commands.hybrid_command(name="roleinfo", aliases=["ri"], help="Get information about a role")
     @app_commands.describe(role="Role to get information about")
@@ -1259,30 +1255,17 @@ class ModCog(commands.Cog):
         """Get comprehensive role information"""
         assert ctx.guild is not None
         
-        embed = discord.Embed(
-            title=f"Role Information: {role.name}",
-            color=role.color if role.color != discord.Color.default() else discord.Color.blue(),
-            timestamp=datetime.now(tz=timezone.utc)
-        )
-        
-        # Basic info
-        embed.add_field(name="Name", value=role.mention, inline=True)
-        embed.add_field(name="ID", value=f"`{role.id}`", inline=True)
-        embed.add_field(name="Color", value=str(role.color), inline=True)
-        
-        # Position
-        embed.add_field(name="Position", value=f"{role.position}/{len(ctx.guild.roles)}", inline=True)
-        
-        # Members
-        member_count = len(role.members)
-        embed.add_field(name="Members", value=str(member_count), inline=True)
-        
-        # Created
-        embed.add_field(
-            name="Created",
-            value=f"<t:{int(role.created_at.timestamp())}:F>\n(<t:{int(role.created_at.timestamp())}:R>)",
-            inline=False
-        )
+        fields = [
+            ("Name", role.mention),
+            ("ID", f"`{role.id}`"),
+            ("Color", str(role.color)),
+            ("Position", f"{role.position}/{len(ctx.guild.roles)}"),
+            ("Members", str(len(role.members))),
+            (
+                "Created",
+                f"<t:{int(role.created_at.timestamp())}:F>\n(<t:{int(role.created_at.timestamp())}:R>)",
+            ),
+        ]
         
         # Properties
         properties = []
@@ -1296,7 +1279,7 @@ class ModCog(commands.Cog):
             properties.append("Booster Role")
         
         if properties:
-            embed.add_field(name="Properties", value="\n".join(properties), inline=False)
+            fields.append(("Properties", "\n".join(properties)))
         
         # Key permissions
         key_perms = []
@@ -1316,9 +1299,14 @@ class ModCog(commands.Cog):
             key_perms.append("Timeout Members")
         
         if key_perms:
-            embed.add_field(name="Key Permissions", value="\n".join(key_perms), inline=False)
+            fields.append(("Key Permissions", "\n".join(key_perms)))
         
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        view = card(
+            title=f"Role Information: {role.name}",
+            fields=fields,
+            color=role.color if role.color != discord.Color.default() else discord.Color.blue(),
+        )
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
     
     @commands.hybrid_command(name="serverinfo", aliases=["si", "guildinfo"], help="Get detailed server information")
     @app_commands.describe()
@@ -1362,73 +1350,49 @@ class ModCog(commands.Cog):
             }
             features = [feature_names.get(f, f.replace('_', ' ').title()) for f in guild.features[:10]]
         
-        embed = discord.Embed(
-            title=f"{guild.name} Server Information",
-            color=discord.Color.blue(),
-            timestamp=datetime.now(tz=timezone.utc)
-        )
-        
-        if guild.icon:
-            embed.set_thumbnail(url=guild.icon.url)
-        
-        embed.add_field(
-            name="Member Stats",
-            value=f"**Total:** {total_members:,}\n**Online:** {online_members:,}\n**Humans:** {human_count:,}\n**Bots:** {bot_count:,}",
-            inline=True
-        )
-        
-        embed.add_field(
-            name="Channels",
-            value=f"**Text:** {text_channels}\n**Voice:** {voice_channels}\n**Categories:** {categories}\n**Total:** {text_channels + voice_channels}",
-            inline=True
-        )
-        
-        embed.add_field(
-            name="Roles & Boosts",
-            value=f"**Roles:** {role_count}\n**Boost Level:** {boost_level}/3\n**Boosts:** {boost_count}",
-            inline=True
-        )
+        fields = [
+            (
+                "Member Stats",
+                f"**Total:** {total_members:,}\n**Online:** {online_members:,}\n**Humans:** {human_count:,}\n**Bots:** {bot_count:,}",
+            ),
+            (
+                "Channels",
+                f"**Text:** {text_channels}\n**Voice:** {voice_channels}\n**Categories:** {categories}\n**Total:** {text_channels + voice_channels}",
+            ),
+            (
+                "Roles & Boosts",
+                f"**Roles:** {role_count}\n**Boost Level:** {boost_level}/3\n**Boosts:** {boost_count}",
+            ),
+        ]
         
         owner = guild.owner or (guild.get_member(guild.owner_id) if guild.owner_id else None)
-        if owner is None:
-            owner_mention = "Unknown"
-            owner_display = "Unknown"
-        else:
-            owner_mention = owner.mention
-            owner_display = str(owner)
-        embed.add_field(
-            name="Server Owner",
-            value=f"{owner.mention}\n{owner_display}" if owner else "Unknown",
-            inline=True
+        fields.append(
+            (
+                "Server Owner",
+                f"{owner.mention}\n{owner}" if owner else "Unknown",
+            )
         )
-        
-        embed.add_field(
-            name="Created",
-            value=f"<t:{int(guild.created_at.timestamp())}:F>\n(<t:{int(guild.created_at.timestamp())}:R>)",
-            inline=True
+        fields.append(
+            (
+                "Created",
+                f"<t:{int(guild.created_at.timestamp())}:F>\n(<t:{int(guild.created_at.timestamp())}:R>)",
+            )
         )
-        
-        embed.add_field(
-            name="Server ID",
-            value=f"`{guild.id}`",
-            inline=True
-        )
+        fields.append(("Server ID", f"`{guild.id}`"))
         
         if features:
-            embed.add_field(
-                name="Features",
-                value="\n".join(f"• {feature}" for feature in features[:5]),
-                inline=False
-            )
+            fields.append(("Features", "\n".join(f"• {feature}" for feature in features[:5])))
         
         if guild.description:
-            embed.add_field(
-                name="Description",
-                value=guild.description,
-                inline=False
-            )
+            fields.append(("Description", guild.description))
         
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        view = card(
+            title=f"{guild.name} Server Information",
+            fields=fields,
+            color=discord.Color.blue(),
+            thumbnail_url=guild.icon.url if guild.icon else None,
+        )
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     # -------- Warnings Commands --------
     # Warnings system moved to SAM module (/warn, /unwarn, /warnings)
@@ -1470,16 +1434,10 @@ class ModCog(commands.Cog):
         else:
             target_member = user
         
-        # Create the verification view
+        # Create the verification view (includes the panel card)
         view = VerificationView(target_member, self.bot)
         
-        embed = discord.Embed(
-            title="Verification Panel",
-            description=f"Select a verification type for {target_member.mention}:",
-            color=0x5865F2
-        )
-        
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        await interaction.response.send_message(view=view, ephemeral=True)
 
     # -------- Shared Error Handler --------
     
@@ -1500,8 +1458,8 @@ class ModCog(commands.Cog):
             await self._safe_reply(ctx, f"Something went wrong: {error}. If this keeps happening, contact an admin.")
 
 
-class VerificationView(discord.ui.View):
-    """View for verification role selection and confirmation."""
+class VerificationView(discord.ui.LayoutView):
+    """Components V2 view for verification role selection and confirmation."""
     
     VERIFICATION_ROLES = {
         "stream_verify": {
@@ -1531,42 +1489,68 @@ class VerificationView(discord.ui.View):
         self.target_member = target_member
         self.bot = bot
         self.selected_verification = None
-        
-    @discord.ui.select(
-        placeholder="Select a verification type...",
-        min_values=1,
-        max_values=1,
-        options=[
-            discord.SelectOption(label="Stream Verify", value="stream_verify"),
-            discord.SelectOption(label="Voice Verification", value="voice_verification"),
-            discord.SelectOption(label="Embed Verification", value="embed_verification"),
-            discord.SelectOption(label="Join VC Verification", value="join_vc_verification"),
-        ]
-    )
-    async def select_verification(self, interaction: discord.Interaction, select: discord.ui.Select):
-        """Handle verification type selection."""
-        self.selected_verification = select.values[0]
-        
-        # Update the embed to show selection
-        embed = discord.Embed(
-            title="Verification Panel",
-            description=f"Selected: **{self.VERIFICATION_ROLES[self.selected_verification]['label']}** for {self.target_member.mention}",
-            color=0x5865F2
+        self._render()
+
+    def _render(
+        self,
+        *,
+        title: str = "Verification Panel",
+        description: Optional[str] = None,
+        color: int = 0x5865F2,
+        completed: bool = False,
+    ) -> None:
+        """Rebuild the card and controls (disabled once completed)."""
+        self.clear_items()
+        if description is None:
+            if self.selected_verification:
+                label = self.VERIFICATION_ROLES[self.selected_verification]["label"]
+                description = f"Selected: **{label}** for {self.target_member.mention}"
+            else:
+                description = f"Select a verification type for {self.target_member.mention}:"
+
+        container = build_container(title=title, description=description, color=color)
+        select = discord.ui.Select(
+            placeholder="Select a verification type...",
+            min_values=1,
+            max_values=1,
+            disabled=completed,
+            options=[
+                discord.SelectOption(label=item["label"], value=item["value"])
+                for item in self.VERIFICATION_ROLES.values()
+            ],
         )
-        
-        await interaction.response.defer()
-        # After deferring, edits must go through edit_original_response
-        # (response.edit_message would raise InteractionResponded).
-        await interaction.edit_original_response(embed=embed, view=self)
+        select.callback = self.select_verification  # type: ignore[assignment]
+        select_row = discord.ui.ActionRow()
+        select_row.add_item(select)
+        container.add_item(select_row)
+
+        save = discord.ui.Button(label="Save", style=discord.ButtonStyle.green, disabled=completed)
+        save.callback = self.save_button  # type: ignore[assignment]
+        cancel = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.red, disabled=completed)
+        cancel.callback = self.cancel_button  # type: ignore[assignment]
+        button_row = discord.ui.ActionRow()
+        button_row.add_item(save)
+        button_row.add_item(cancel)
+        container.add_item(button_row)
+        self.add_item(container)
+
+    async def select_verification(self, interaction: discord.Interaction):
+        """Handle verification type selection."""
+        self.selected_verification = interaction.data["values"][0]
+        self._render()
+        await interaction.response.edit_message(view=self)
     
-    @discord.ui.button(label="Save", style=discord.ButtonStyle.green)
-    async def save_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def save_button(self, interaction: discord.Interaction):
         """Handle saving the verification."""
         # Check if a verification type was selected
         if not self.selected_verification:
             await interaction.response.send_message(
-                "❌ Please select a verification type before saving.",
-                ephemeral=True
+                view=card(
+                    title="No Verification Selected",
+                    description="Please select a verification type before saving.",
+                    color=0xED4245,
+                ),
+                ephemeral=True,
             )
             return
         
@@ -1577,16 +1561,24 @@ class VerificationView(discord.ui.View):
         
         if not role:
             await interaction.followup.send(
-                f"❌ Verification role not found (ID: {role_id})",
-                ephemeral=True
+                view=card(
+                    title="Role Not Found",
+                    description=f"Verification role not found (ID: {role_id})",
+                    color=0xED4245,
+                ),
+                ephemeral=True,
             )
             return
         
         # Check if user already has the role
         if role in self.target_member.roles:
             await interaction.followup.send(
-                f"ℹ️ {self.target_member.display_name} already possesses the **{role.name}** role.",
-                ephemeral=True
+                view=card(
+                    title="Already Verified",
+                    description=f"{self.target_member.display_name} already has the **{role.name}** role.",
+                    color=0x5865F2,
+                ),
+                ephemeral=True,
             )
             return
         
@@ -1594,56 +1586,57 @@ class VerificationView(discord.ui.View):
         try:
             await self.target_member.add_roles(role, reason=f"Verification by {interaction.user}")
             
-            # Update embed with confirmation
-            embed = discord.Embed(
+            # Update card with confirmation and disable all controls
+            self._render(
                 title="<:greentick:1529045309081256026> Verification Complete",
-                description=f"Successfully assigned **{role.name}** to {self.target_member.display_name}",
-                color=0x00FF00
+                description=(
+                    f"Successfully assigned **{role.name}** to {self.target_member.display_name}\n\n"
+                    f"**Verification Type:** {self.VERIFICATION_ROLES[self.selected_verification]['label']}\n"
+                    f"**Verified By:** {interaction.user.mention}"
+                ),
+                color=0x00FF00,
+                completed=True,
             )
-            embed.add_field(name="Verification Type", value=self.VERIFICATION_ROLES[self.selected_verification]["label"], inline=False)
-            embed.add_field(name="Verified By", value=interaction.user.mention, inline=False)
-            embed.timestamp = datetime.now(timezone.utc)
-            
-            # Disable all components
-            for item in self.children:
-                item.disabled = True
             
             # The interaction was deferred above, so edits must use
             # edit_original_response (response.edit_message would raise
             # InteractionResponded after a defer).
-            await interaction.edit_original_response(embed=embed, view=self)
+            await interaction.edit_original_response(view=self)
             
         except discord.Forbidden:
             await interaction.followup.send(
-                f"❌ I cannot assign the **{role.name}** role due to hierarchy restrictions.",
-                ephemeral=True
+                view=card(
+                    title="Role Assignment Failed",
+                    description=f"I cannot assign the **{role.name}** role due to hierarchy restrictions.",
+                    color=0xED4245,
+                ),
+                ephemeral=True,
             )
         except Exception as e:
             await interaction.followup.send(
-                f"❌ An error occurred while assigning the role: {str(e)}",
-                ephemeral=True
+                view=card(
+                    title="Verification Error",
+                    description=f"An error occurred while assigning the role: {str(e)}",
+                    color=0xED4245,
+                ),
+                ephemeral=True,
             )
     
-    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.red)
-    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+    async def cancel_button(self, interaction: discord.Interaction):
         """Handle cancellation."""
-        embed = discord.Embed(
+        self._render(
             title="Verification Cancelled",
             description="The verification process has been cancelled.",
-            color=0xFF0000
+            color=0xFF0000,
+            completed=True,
         )
-        
-        # Disable all components
-        for item in self.children:
-            item.disabled = True
-        
-        await interaction.response.edit_message(embed=embed, view=self)
+        await interaction.response.edit_message(view=self)
     
     async def on_timeout(self):
         """Handle view timeout."""
-        # Disable all components
-        for item in self.children:
-            item.disabled = True
+        for item in self.walk_children():
+            if isinstance(item, (discord.ui.Button, discord.ui.Select)):
+                item.disabled = True
 
 
 async def setup(bot: commands.Bot):

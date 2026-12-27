@@ -4,6 +4,8 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
+import discord
+
 from commands.modcog import ModCog
 
 
@@ -62,11 +64,16 @@ def test_currently_muted_lists_only_active_timeouts():
 
     assert len(ctx.sent) == 1
     kwargs = ctx.sent[0]["kwargs"]
-    embeds = kwargs.get("embeds")
-    assert embeds and len(embeds) == 1
-    embed = embeds[0]
-    assert embed.title == "Currently Timed Out Members"
-    assert "<@1>" in embed.description
-    assert "<@2>" not in embed.description
-    assert "<@3>" not in embed.description
+    view = kwargs.get("view")
+    assert view is not None
+    assert view.has_components_v2()
+    text = "\n".join(
+        child.content
+        for child in view.walk_children()
+        if isinstance(child, discord.ui.TextDisplay)
+    )
+    assert "Currently Timed Out Members" in text
+    assert "<@1>" in text
+    assert "<@2>" not in text
+    assert "<@3>" not in text
 

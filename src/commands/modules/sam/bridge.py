@@ -8,6 +8,7 @@ import discord
 from discord.ext import commands
 import os
 
+from utils.v2_cards import card
 from .public import logging_api
 
 async def log_consumer(bot: commands.Bot, action: logging_api.LogAction):
@@ -38,18 +39,15 @@ async def log_consumer(bot: commands.Bot, action: logging_api.LogAction):
     except (discord.NotFound, discord.Forbidden, ValueError):
         return
 
-    embed = discord.Embed(
+    view = card(
         title=action.title,
         description=action.description,
+        fields=[(field.name, field.value) for field in action.fields],
         color=discord.Color.blue(),
-        timestamp=action.timestamp
     )
 
-    for field in action.fields:
-        embed.add_field(name=field.name, value=field.value, inline=field.inline)
-
     if isinstance(log_channel, discord.TextChannel):
-        await log_channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        await log_channel.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
 def connect_log_consumer(bot: commands.Bot):
     """

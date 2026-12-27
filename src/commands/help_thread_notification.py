@@ -11,6 +11,7 @@ from config import (
     MAIN_GUILD_ID,
     HELP_GUIDE_CHANNEL_ID,
 )
+from utils.v2_cards import card
 
 logger = logging.getLogger(__name__)
 
@@ -45,41 +46,39 @@ class HelpThreadNotification(commands.Cog):
 
     def _build_notification_embed(
         self, thread: discord.Thread, starter_message: discord.Message
-    ) -> discord.Embed:
+    ) -> discord.ui.LayoutView:
         description = starter_message.content or "*No text content provided.*"
 
-        embed = discord.Embed(
-            title=f"New Help Thread: {thread.name}",
-            description=description,
-            color=0x5865F2,
-            url=thread.jump_url,
-        )
-
-        embed.set_author(
-            name=starter_message.author.display_name,
-            icon_url=starter_message.author.display_avatar.url,
-        )
-
-        # Handle attachments (images)
-        if starter_message.attachments:
-            for attachment in starter_message.attachments:
-                if attachment.content_type and attachment.content_type.startswith("image/"):
-                    embed.set_image(url=attachment.url)
-                    break
+        fields = [("Author", starter_message.author.display_name)]
 
         # Add tags if present
         if hasattr(thread, "applied_tags") and thread.applied_tags:
             tag_names = [tag.name for tag in thread.applied_tags]
             if tag_names:
-                embed.add_field(name="Tags", value=", ".join(tag_names), inline=False)
+                fields.append(("Tags", ", ".join(tag_names)))
 
-        embed.add_field(
-            name="Go to Thread",
-            value=f"[Click here to help]({thread.jump_url})",
-            inline=False,
+        fields.append(("Go to Thread", f"[Click here to help]({thread.jump_url})"))
+
+        # Handle attachments (images)
+        image_url = None
+        if starter_message.attachments:
+            for attachment in starter_message.attachments:
+                if attachment.content_type and attachment.content_type.startswith("image/"):
+                    image_url = attachment.url
+                    break
+
+        return card(
+            title=f"New Help Thread: {thread.name}",
+            description=(
+                f"@here There's a New Help Forum(<#{self.source_forum_id}>), "
+                "Do check if u can help\n\n"
+                f"{description}"
+            ),
+            fields=fields,
+            color=0x5865F2,
+            thumbnail_url=starter_message.author.display_avatar.url,
+            image_url=image_url,
         )
-
-        return embed
 
     async def _get_target_channel(self) -> discord.abc.Messageable | None:
         target_channel = self.bot.get_channel(self.target_channel_id)
@@ -152,10 +151,7 @@ class HelpThreadNotification(commands.Cog):
                 return
 
             await target_channel.send(
-                content=(
-                    f"@here There's a New Help Forum(<#{self.source_forum_id}>), Do check if u can help"
-                ),
-                embed=embed,
+                view=embed,
                 allowed_mentions=discord.AllowedMentions(everyone=True, users=False, roles=False),
             )
             logger.info(

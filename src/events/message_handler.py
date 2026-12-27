@@ -5,6 +5,7 @@ import discord
 
 from config import INTRODUCTION_CHANNEL_ID
 from discord import app_commands
+from utils.v2_cards import card
 
 logger = logging.getLogger(__name__)
 
@@ -139,29 +140,30 @@ class MessageHandler(commands.Cog):
         interaction = getattr(ctx, 'interaction', None)
         if interaction is not None:
             try:
-                embed = await build_error_embed(ctx, error, ctx.command)
+                view = await build_error_embed(ctx, error, ctx.command)
                 if interaction.response.is_done():
-                    await interaction.followup.send(embed=embed, ephemeral=True)
+                    await interaction.followup.send(view=view, ephemeral=True)
                 else:
-                    await interaction.response.send_message(embed=embed, ephemeral=True)
+                    await interaction.response.send_message(view=view, ephemeral=True)
             except Exception as e:
                 logger.warning("Failed to send error response on interaction: %s", e)
             return
 
-        embed = await build_error_embed(ctx, error, ctx.command)
+        view = await build_error_embed(ctx, error, ctx.command)
         try:
-            await ctx.send(embed=embed, delete_after=15, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, delete_after=15, allowed_mentions=discord.AllowedMentions.none())
         except discord.Forbidden:
             logger.warning("Missing permission to send error response for command %s", ctx.command)
         except Exception as e:
             logger.warning("Failed to send error response: %s", e)
 
 
-async def build_error_embed(context, error, command=None) -> discord.Embed:
-    """Build a user-facing error embed for a command or app-command error.
+async def build_error_embed(context, error, command=None) -> discord.ui.LayoutView:
+    """Build a user-facing error card for a command or app-command error.
 
     Shared by the prefix error listener and the app-command tree override so
-    both surfaces produce identical messages.
+    both surfaces produce identical messages. Returns a Components V2 view for
+    sending with ``view=``.
     """
     command_name = None
     if command is not None:
@@ -169,39 +171,39 @@ async def build_error_embed(context, error, command=None) -> discord.Embed:
     label = command_name or 'command'
 
     if isinstance(error, (commands.MissingPermissions, app_commands.MissingPermissions)):
-        return discord.Embed(
+        return card(
             title="<:redtick:1529045360742502481> Missing Permissions",
             description="You don't have permission to use this command!",
-            color=discord.Color.red()
+            color=discord.Color.red(),
         )
 
     if isinstance(error, commands.MissingRequiredArgument):
-        return discord.Embed(
+        return card(
             title="<:redtick:1529045360742502481> Missing Argument",
             description=f"Missing required argument: `{error.param}`\n"
                        f"Use `?help {label}` for usage information.",
-            color=discord.Color.red()
+            color=discord.Color.red(),
         )
 
     if isinstance(error, commands.BadArgument):
-        return discord.Embed(
+        return card(
             title="<:redtick:1529045360742502481> Invalid Argument",
             description=f"Invalid argument provided!\nUse `?help {label}` for usage information.",
-            color=discord.Color.red()
+            color=discord.Color.red(),
         )
 
     if isinstance(error, (commands.CommandOnCooldown, app_commands.CommandOnCooldown)):
-        return discord.Embed(
+        return card(
             title="⏰ Command on Cooldown",
             description=f"This command is on cooldown. Try again in {error.retry_after:.1f} seconds.",
-            color=discord.Color.orange()
+            color=discord.Color.orange(),
         )
 
     if isinstance(error, commands.MemberNotFound):
-        return discord.Embed(
+        return card(
             title="<:redtick:1529045360742502481> Member Not Found",
             description="Could not find the specified member!",
-            color=discord.Color.red()
+            color=discord.Color.red(),
         )
 
     # Anything else: log with stack trace and tell the user generically.
@@ -212,11 +214,11 @@ async def build_error_embed(context, error, command=None) -> discord.Embed:
         error,
         exc_info=True,
     )
-    return discord.Embed(
+    return card(
         title="<:redtick:1529045360742502481> An Error Occurred",
         description="An unexpected error occurred while processing your command.\n"
                    "Please try again later or contact an administrator.",
-        color=discord.Color.red()
+        color=discord.Color.red(),
     )
 
     # AFK and XP systems removed per request.

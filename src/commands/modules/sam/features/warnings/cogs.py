@@ -3,6 +3,7 @@ from typing import Optional, Any
 import discord  # type: ignore[import-not-found]
 from discord.ext import commands  # type: ignore[import-not-found]
 
+from utils.v2_cards import card
 from ...internal import database, logger_config
 from .services import WarnService
 
@@ -82,7 +83,7 @@ class Warnings(commands.Cog):
                 moderator_id=moderator_id, details=reason,
             )
 
-    async def _send_dm(self, user_id: int, embed: discord.Embed) -> tuple[bool, str]:
+    async def _send_dm(self, user_id: int, view: discord.ui.LayoutView) -> tuple[bool, str]:
         """
         Safely send a DM to a user with proper error handling.
         Returns: (success: bool, status: str)
@@ -96,7 +97,7 @@ class Warnings(commands.Cog):
             if user is None:
                 return False, "User not found"
 
-            await user.send(embed=embed)
+            await user.send(view=view)
             return True, "<:greentick:1529045309081256026> DM sent successfully"
 
         except discord.Forbidden:
@@ -130,18 +131,18 @@ class Warnings(commands.Cog):
                     user.id, ctx.guild.id, ctx.author.id, reason
                 )
 
-                # Send DM to the warned user
-                dm_embed = discord.Embed(
+                # Send DM to the warned user (no moderator name)
+                dm_view = card(
                     title="Warning Issued",
                     description=f"You have received a warning in **{ctx.guild.name}**.",
+                    fields=[
+                        ("Case ID", f"#{warn_obj.id}"),
+                        ("Reason", reason),
+                    ],
+                    footer="Please review the rules and avoid further violations.",
                     color=discord.Color.gold(),
                 )
-                dm_embed.add_field(name="Case ID", value=f"#{warn_obj.id}", inline=True)
-                dm_embed.add_field(name="Reason", value=reason, inline=False)
-                dm_embed.set_footer(
-                    text="Please review the rules and avoid further violations."
-                )
-                dm_sent, dm_status = await self._send_dm(user.id, dm_embed)
+                dm_sent, dm_status = await self._send_dm(user.id, dm_view)
 
                 # Log to the centralized logging channel
                 await self._log_warning(user.id, ctx.guild.id, ctx.author.id, reason, case_id=warn_obj.id)
@@ -189,15 +190,17 @@ class Warnings(commands.Cog):
                     case_id, ctx.guild.id, ctx.author.id, reason
                 )
 
-                dm_embed = discord.Embed(
+                dm_view = card(
                     title="Warning Removed",
                     description=f"A warning has been removed from your record in **{ctx.guild.name}**.",
+                    fields=[
+                        ("Case ID", f"#{warn_obj.id}"),
+                        ("Removal Reason", reason),
+                    ],
+                    footer="Keep up the good behavior!",
                     color=discord.Color.green(),
                 )
-                dm_embed.add_field(name="Case ID", value=f"#{warn_obj.id}", inline=True)
-                dm_embed.add_field(name="Removal Reason", value=reason, inline=False)
-                dm_embed.set_footer(text="Keep up the good behavior!")
-                dm_sent, dm_status = await self._send_dm(warn_obj.user_id, dm_embed)
+                dm_sent, dm_status = await self._send_dm(warn_obj.user_id, dm_view)
 
                 await self._log_event("WARN_REMOVED", warn_obj.user_id, ctx.guild.id, ctx.author.id, reason)
 
@@ -351,15 +354,17 @@ class Warnings(commands.Cog):
                     case_id, ctx.guild.id, ctx.author.id, reason
                 )
 
-                dm_embed = discord.Embed(
+                dm_view = card(
                     title="Warning Revoked",
                     description=f"A warning has been revoked from your record in **{ctx.guild.name}**.",
+                    fields=[
+                        ("Case ID", f"#{warn_obj.id}"),
+                        ("Revoke Reason", reason),
+                    ],
+                    footer="Thank you for your cooperation!",
                     color=discord.Color.green(),
                 )
-                dm_embed.add_field(name="Case ID", value=f"#{warn_obj.id}", inline=True)
-                dm_embed.add_field(name="Revoke Reason", value=reason, inline=False)
-                dm_embed.set_footer(text="Thank you for your cooperation!")
-                dm_sent, dm_status = await self._send_dm(warn_obj.user_id, dm_embed)
+                dm_sent, dm_status = await self._send_dm(warn_obj.user_id, dm_view)
 
                 await self._log_event("WARN_REVOKED", warn_obj.user_id, ctx.guild.id, ctx.author.id, reason)
 
@@ -399,14 +404,14 @@ class Warnings(commands.Cog):
                     user.id, ctx.guild.id, ctx.author.id, reason
                 )
 
-                dm_embed = discord.Embed(
+                dm_view = card(
                     title="All Warnings Cleared",
                     description=f"All your warnings have been cleared in **{ctx.guild.name}**.",
+                    fields=[("Clear Reason", reason)],
+                    footer="Your record has been reset.",
                     color=discord.Color.green(),
                 )
-                dm_embed.add_field(name="Clear Reason", value=reason, inline=False)
-                dm_embed.set_footer(text="Your record has been reset.")
-                dm_sent, dm_status = await self._send_dm(user.id, dm_embed)
+                dm_sent, dm_status = await self._send_dm(user.id, dm_view)
 
                 await self._log_event("WARN_CLEARED", user.id, ctx.guild.id, ctx.author.id, reason)
 

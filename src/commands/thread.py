@@ -9,6 +9,7 @@ import discord
 from discord.ext import commands
 
 from utils.database import DATABASE_NAME
+from utils.v2_cards import card
 from config import STAFF_ROLE_ID, ADMIN_BYPASS_ROLE_ID, TICKET_LOGS_CHANNEL_ID
 
 
@@ -137,14 +138,13 @@ class ThreadCloser(commands.Cog):
                         io.BytesIO(transcript.encode("utf-8")),
                         filename=f"ticket-{ticket_id}-transcript.txt",
                     )
-                    embed = discord.Embed(
+                    view = card(
                         title=f"Ticket #{ticket_id} Transcript",
                         description="Transcript saved for closed ticket.",
                         color=0x95A5A6,
                     )
-                    embed.timestamp = datetime.now(timezone.utc)
                     await log_channel.send(
-                        embed=embed,
+                        view=view,
                         file=file,
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
@@ -211,23 +211,21 @@ class ThreadCloser(commands.Cog):
         conn.commit()
         conn.close()
 
-        embed = discord.Embed(
+        view = card(
             title="Ticket Closed",
             description=f"This ticket has been closed by {ctx.author.mention}",
+            fields=[
+                (
+                    "Next Steps",
+                    "A transcript has been saved.\n"
+                    "This thread will be archived and locked shortly.",
+                )
+            ],
+            footer=f"Ticket ID: {ticket_id} | Closed via ?close command",
             color=0xFF0000,
         )
-        embed.add_field(
-            name="Next Steps",
-            value=(
-                "A transcript has been saved.\n"
-                "This thread will be archived and locked shortly."
-            ),
-            inline=False,
-        )
-        embed.set_footer(text=f"Ticket ID: {ticket_id} | Closed via ?close command")
-        embed.timestamp = datetime.now(timezone.utc)
 
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
         await self._generate_thread_transcript(thread, ticket_id)
 
@@ -349,20 +347,20 @@ class ThreadCloser(commands.Cog):
             return
 
         try:
-            # Create embed for close message
-            embed = discord.Embed(
+            # Create close card
+            view = card(
                 title="Thread Closed",
                 description="This thread has been closed and archived.",
+                fields=[
+                    ("Thread Name", thread.name),
+                    ("Closed By", ctx.author.mention),
+                ],
+                footer=f"Closed at {discord.utils.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}",
                 color=discord.Color.red(),
-            )
-            embed.add_field(name="Thread Name", value=thread.name, inline=False)
-            embed.add_field(name="Closed By", value=ctx.author.mention, inline=True)
-            embed.set_footer(
-                text=f"Closed at {discord.utils.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}"
             )
 
             # Send close message first
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
             # Small delay to ensure message is sent before archiving
             await asyncio.sleep(0.5)

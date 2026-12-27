@@ -11,6 +11,7 @@ from discord.ext import commands
 
 from utils.database import DATABASE_NAME
 from utils.embeds import create_error_embed, create_info_embed, create_success_embed
+from utils.v2_cards import build_container, card
 from config import STAFF_ROLE_ID, ADMIN_BYPASS_ROLE_ID, TICKET_LOGS_CHANNEL_ID
 
 logger = logging.getLogger("codeverse.tickets")
@@ -60,125 +61,155 @@ def parse_ticket_color(value: str) -> int | None:
     return None
 
 
-class TicketCategoryView(discord.ui.View):
-    """View for selecting ticket category"""
+TICKET_CATEGORY_FIELD = (
+    "Available Categories",
+    "**Partnership** - Business partnerships and collaborations\n"
+    "**General Support** - Get help with using our services\n"
+    "**Role Issues** - Issues related to roles and permissions\n"
+    "**Reports** - Report inappropriate behavior\n"
+    "**Warn Appeals** - Appeal warnings or moderation actions\n"
+    "**Other Issues** - Anything else that needs attention",
+)
+
+
+def build_ticket_panel_container(panel_color: int = 0x5865F2) -> discord.ui.Container:
+    """Build the persistent ticket panel card for a given accent color."""
+    return build_container(
+        title="Support Tickets",
+        description=(
+            "Need help? Click **Create Ticket** below to get started!\n"
+            "Select a category and confirm to create a private ticket channel.\n\n"
+            "**Available Categories:**\n"
+            "• General Support\n"
+            "• Role Issues\n"
+            "• Warn Appeals\n"
+            "• Partnership\n"
+            "• Reports\n"
+            "• Other Issues\n\n"
+            "> Note:- Creating tickets for fun or spam may lead to disciplinary action."
+        ),
+        color=panel_color,
+    )
+
+
+class TicketCategoryView(discord.ui.LayoutView):
+    """Components V2 view for selecting a ticket category."""
 
     def __init__(self, cog: "Tickets"):
         super().__init__(timeout=180)
         self.cog = cog
+        container = build_container(
+            title="Create a New Ticket",
+            description="Please select the category that best describes your issue:",
+            fields=[TICKET_CATEGORY_FIELD],
+            footer="Select a category from the dropdown menu below",
+            color=0x5865F2,
+        )
+        select = discord.ui.Select(
+            placeholder="Choose a category...",
+            options=[
+                discord.SelectOption(label="Partnership", value="partnership"),
+                discord.SelectOption(label="General Support", value="support"),
+                discord.SelectOption(label="Role Issues", value="role_issue"),
+                discord.SelectOption(label="Reports", value="report"),
+                discord.SelectOption(label="Warn Appeals", value="warn_appeal"),
+                discord.SelectOption(label="Other Issues", value="other"),
+            ],
+        )
+        select.callback = self.category_select  # type: ignore[assignment]
+        row = discord.ui.ActionRow()
+        row.add_item(select)
+        container.add_item(row)
+        self.add_item(container)
 
-    @discord.ui.select(
-        placeholder="Choose a category...",
-        options=[
-            discord.SelectOption(label="Partnership", value="partnership"),
-            discord.SelectOption(label="General Support", value="support"),
-            discord.SelectOption(label="Role Issues", value="role_issue"),
-            discord.SelectOption(label="Reports", value="report"),
-            discord.SelectOption(label="Warn Appeals", value="warn_appeal"),
-            discord.SelectOption(label="Other Issues", value="other"),
-        ],
-    )
-    async def category_select(self, interaction: discord.Interaction, select):
-        category = select.values[0]
+    async def category_select(self, interaction: discord.Interaction):
+        category = interaction.data["values"][0]
         await self.cog.show_ticket_info(interaction, category)
 
 
-class TicketConfirmationView(discord.ui.View):
-    """View for confirming ticket creation after seeing info"""
+class TicketConfirmationView(discord.ui.LayoutView):
+    """Components V2 view for confirming ticket creation after seeing info."""
 
-    def __init__(self, cog: "Tickets", category: str):
+    def __init__(self, cog: "Tickets", category: str, container: Optional[discord.ui.Container] = None):
         super().__init__(timeout=120)
         self.cog = cog
         self.category = category
+        if container is not None:
+            self.add_item(container)
+        row = discord.ui.ActionRow()
+        create = discord.ui.Button(label="Create This Ticket", style=discord.ButtonStyle.grey)
+        create.callback = self.create_ticket_button  # type: ignore[assignment]
+        back = discord.ui.Button(label="Back to Categories", style=discord.ButtonStyle.grey)
+        back.callback = self.back_button  # type: ignore[assignment]
+        row.add_item(create)
+        row.add_item(back)
+        self.add_item(row)
 
-    @discord.ui.button(label="Create This Ticket", style=discord.ButtonStyle.grey)
-    async def create_ticket_button(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
+    async def create_ticket_button(self, interaction: discord.Interaction):
         await self.cog.create_ticket(interaction, self.category)
 
-    @discord.ui.button(label="Back to Categories", style=discord.ButtonStyle.grey)
-    async def back_button(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
+    async def back_button(self, interaction: discord.Interaction):
         view = TicketCategoryView(self.cog)
-        embed = discord.Embed(
-            title="Create a New Ticket",
-            description="Please select the category that best describes your issue:",
-            color=0x5865F2,
-        )
-        embed.add_field(
-            name="Available Categories",
-            value=(
-                "**Partnership** - Business partnerships and collaborations\n"
-                "**General Support** - Get help with using our services\n"
-                "**Role Issues** - Issues related to roles and permissions\n"
-                "**Reports** - Report inappropriate behavior\n"
-                "**Warn Appeals** - Appeal warnings or moderation actions\n"
-                "**Other Issues** - Anything else that needs attention"
-            ),
-            inline=False,
-        )
-        embed.set_footer(text="Select a category from the dropdown menu below")
-        await interaction.response.edit_message(embed=embed, view=view)
+        await interaction.response.edit_message(view=view)
 
 
-class TicketControlView(discord.ui.View):
-    """Persistent view with ticket control buttons"""
+class TicketControlView(discord.ui.LayoutView):
+    """Persistent Components V2 view with ticket control buttons."""
 
-    def __init__(self, cog: "Tickets" = None):
+    def __init__(self, cog: "Tickets" = None, container: Optional[discord.ui.Container] = None):
         super().__init__(timeout=None)
         self.cog = cog
+        if container is not None:
+            self.add_item(container)
+        row = discord.ui.ActionRow()
+        close = discord.ui.Button(
+            label="Close Ticket",
+            style=discord.ButtonStyle.grey,
+            custom_id="ticket_close_button",
+        )
+        close.callback = self.close_ticket  # type: ignore[assignment]
+        claim = discord.ui.Button(
+            label="Claim Ticket",
+            style=discord.ButtonStyle.grey,
+            custom_id="ticket_claim_button",
+        )
+        claim.callback = self.claim_ticket  # type: ignore[assignment]
+        row.add_item(close)
+        row.add_item(claim)
+        self.add_item(row)
 
-    async def _get_cog(self) -> Optional["Tickets"]:
-        if self.cog is not None:
-            return self.cog
-        return None
-
-    @discord.ui.button(
-        label="Close Ticket",
-        style=discord.ButtonStyle.grey,
-        custom_id="ticket_close_button",
-    )
-    async def close_ticket(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        cog = await self._get_cog()
-        if cog is None:
+    async def close_ticket(self, interaction: discord.Interaction):
+        if self.cog is None:
             await interaction.response.send_message("Ticket system unavailable.", ephemeral=True)
             return
-        await cog.handle_close_ticket(interaction)
+        await self.cog.handle_close_ticket(interaction)
 
-    @discord.ui.button(
-        label="Claim Ticket",
-        style=discord.ButtonStyle.grey,
-        custom_id="ticket_claim_button",
-    )
-    async def claim_ticket(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
-        cog = await self._get_cog()
-        if cog is None:
+    async def claim_ticket(self, interaction: discord.Interaction):
+        if self.cog is None:
             await interaction.response.send_message("Ticket system unavailable.", ephemeral=True)
             return
-        await cog.handle_claim_ticket(interaction)
+        await self.cog.handle_claim_ticket(interaction)
 
 
-class TicketPanelView(discord.ui.View):
-    """Persistent view for the ticket panel"""
+class TicketPanelView(discord.ui.LayoutView):
+    """Persistent Components V2 view for the ticket panel."""
 
-    def __init__(self, cog: "Tickets"):
+    def __init__(self, cog: "Tickets", container: Optional[discord.ui.Container] = None):
         super().__init__(timeout=None)
         self.cog = cog
+        if container is not None:
+            self.add_item(container)
+        row = discord.ui.ActionRow()
+        button = discord.ui.Button(
+            label="Create Ticket",
+            style=discord.ButtonStyle.grey,
+            custom_id="persistent_ticket_create_button",
+        )
+        button.callback = self.create_ticket_button  # type: ignore[assignment]
+        row.add_item(button)
+        self.add_item(row)
 
-    @discord.ui.button(
-        label="Create Ticket",
-        style=discord.ButtonStyle.grey,
-        custom_id="persistent_ticket_create_button",
-    )
-    async def create_ticket_button(
-        self, interaction: discord.Interaction, button: discord.ui.Button
-    ):
+    async def create_ticket_button(self, interaction: discord.Interaction):
         conn = sqlite3.connect(DATABASE_NAME)
         cursor = conn.cursor()
         cursor.execute(
@@ -190,7 +221,7 @@ class TicketPanelView(discord.ui.View):
 
         if existing:
             await interaction.response.send_message(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Ticket Already Open",
                     f"You already have an open ticket: <#{existing[0]}>",
                 ),
@@ -199,25 +230,7 @@ class TicketPanelView(discord.ui.View):
             return
 
         view = TicketCategoryView(self.cog)
-        embed = discord.Embed(
-            title="Select Ticket Category",
-            description="Please choose the category that best describes your issue:",
-            color=0x5865F2,
-        )
-        embed.add_field(
-            name="Available Categories",
-            value=(
-                "**Partnership** - Business partnerships and collaborations\n"
-                "**General Support** - Get help with using our services\n"
-                "**Role Issues** - Issues related to roles and permissions\n"
-                "**Reports** - Report inappropriate behavior\n"
-                "**Warn Appeals** - Appeal warnings or moderation actions\n"
-                "**Other Issues** - Anything else that needs attention"
-            ),
-            inline=False,
-        )
-
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        await interaction.response.send_message(view=view, ephemeral=True)
 
 
 class Tickets(commands.Cog):
@@ -275,17 +288,19 @@ class Tickets(commands.Cog):
                         continue
 
                     try:
+                        # Fetch first so a deleted panel message is detected.
                         _message = await channel.fetch_message(message_id)
-                        view = TicketPanelView(self)
+                        # Register the persistent view with the same button
+                        # custom_id. Existing panel messages (including older
+                        # embed panels) keep working without an edit; new
+                        # panels are painted with the stored color.
+                        view = TicketPanelView(
+                            self,
+                            build_ticket_panel_container(
+                                panel_color if panel_color is not None else 0x5865F2
+                            ),
+                        )
                         self.bot.add_view(view, message_id=message_id)
-                        # Re-apply the stored panel color to the embed after a
-                        # restart, since the DB is the source of truth.
-                        # Note: check ``is not None`` so black (0x000000) restores too.
-                        if panel_color is not None and _message.embeds:
-                            embed = _message.embeds[0]
-                            if embed.color.value != panel_color:
-                                embed.color = discord.Color(panel_color)
-                                await _message.edit(embed=embed)
                         logger.info(
                             f"Restored ticket panel view for message {message_id} in guild {guild_id}"
                         )
@@ -781,33 +796,26 @@ class Tickets(commands.Cog):
 
         info = category_info.get(category, category_info["other"])
 
-        embed = discord.Embed(
+        container = build_container(
             title=info["name"],
             description=info["description"],
+            fields=[
+                ("Guidelines for this ticket type", info["guidelines"]),
+                ("Examples", info["examples"]),
+                (
+                    "What happens next?",
+                    "Your ticket will be created as a private channel\n"
+                    "Our support team will be notified automatically\n"
+                    "You'll receive help from qualified staff members\n"
+                    "The ticket will remain open until your issue is resolved",
+                ),
+            ],
+            footer="Click 'Create This Ticket' if you're ready to proceed, or go back to choose a different category.",
             color=info["color"],
         )
-        embed.add_field(
-            name="Guidelines for this ticket type:",
-            value=info["guidelines"],
-            inline=False,
-        )
-        embed.add_field(name="Examples:", value=info["examples"], inline=False)
-        embed.add_field(
-            name="What happens next?",
-            value=(
-                "Your ticket will be created as a private channel\n"
-                "Our support team will be notified automatically\n"
-                "You'll receive help from qualified staff members\n"
-                "The ticket will remain open until your issue is resolved"
-            ),
-            inline=False,
-        )
-        embed.set_footer(
-            text="Click 'Create This Ticket' if you're ready to proceed, or go back to choose a different category."
-        )
 
-        view = TicketConfirmationView(self, category)
-        await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+        view = TicketConfirmationView(self, category, container)
+        await interaction.response.send_message(view=view, ephemeral=True)
 
     async def create_ticket(self, interaction: discord.Interaction, category: str):
         await interaction.response.defer(ephemeral=True)
@@ -831,7 +839,7 @@ class Tickets(commands.Cog):
         panel_channel_id = self.ticket_channel_id or interaction.channel_id
         if panel_channel_id is None:
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Configuration Error", "No ticket panel channel configured."
                 ),
                 ephemeral=True,
@@ -841,7 +849,7 @@ class Tickets(commands.Cog):
         panel_channel = guild.get_channel(panel_channel_id)
         if not panel_channel or not isinstance(panel_channel, discord.TextChannel):
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Configuration Error",
                     "Ticket panel channel not properly configured.",
                 ),
@@ -909,7 +917,7 @@ class Tickets(commands.Cog):
             )
         except Exception as e:
             await interaction.followup.send(
-                embed=create_error_embed("Failed to Create Ticket", f"Error: {str(e)}"),
+                view=create_error_embed("Failed to Create Ticket", f"Error: {str(e)}"),
                 ephemeral=True,
             )
             return
@@ -924,31 +932,27 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
 
-        embed = discord.Embed(
+        container = build_container(
             title=f"Ticket #{ticket_number} - {category_name}",
             description=(
+                f"{user.mention} | Staff: {staff_role.mention if staff_role else '@Staff'}\n\n"
                 f"Welcome {user.display_name}! Thank you for creating a ticket.\n\n"
                 "Please describe your issue in detail, and our staff team will assist you shortly."
             ),
+            fields=[
+                (
+                    "Ticket Information",
+                    f"**Category:** {category_name}\n"
+                    f"**Created:** <t:{int(datetime.now(timezone.utc).timestamp())}:R>\n"
+                    f"**Status:** Open",
+                ),
+                ("Ticket Controls", "• Close - Close this ticket\n• Claim - Claim this ticket (Staff)"),
+            ],
+            footer=f"Ticket ID: {ticket_id} | CodeVerse Support",
             color=0x00FF00,
         )
-        embed.add_field(
-            name="Ticket Information",
-            value=(
-                f"**Category:** {category_name}\n"
-                f"**Created:** <t:{int(datetime.now(timezone.utc).timestamp())}:R>\n"
-                f"**Status:** Open"
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="Ticket Controls",
-            value=("• Close - Close this ticket\n• Claim - Claim this ticket (Staff)"),
-            inline=False,
-        )
-        embed.set_footer(text=f"Ticket ID: {ticket_id} | CodeVerse Support")
 
-        view = TicketControlView(self)
+        view = TicketControlView(self, container)
         allowed_mentions = discord.AllowedMentions(
             everyone=False,
             users=False,
@@ -956,8 +960,6 @@ class Tickets(commands.Cog):
             replied_user=False,
         )
         welcome_msg = await ticket_channel.send(
-            content=f"{user.mention} | Staff: {staff_role.mention if staff_role else '@Staff'}",
-            embed=embed,
             view=view,
             allowed_mentions=allowed_mentions,
         )
@@ -976,7 +978,7 @@ class Tickets(commands.Cog):
             print(f"[Tickets] Failed to store welcome_message_id: {e}")
 
         await interaction.followup.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Ticket Created",
                 f"Your ticket has been created: {ticket_channel.mention}",
             ),
@@ -1008,7 +1010,7 @@ class Tickets(commands.Cog):
             or not interaction.guild
         ):
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Not a Ticket", "This command can only be used in ticket channels."
                 ),
                 ephemeral=True,
@@ -1028,7 +1030,7 @@ class Tickets(commands.Cog):
         if not result:
             conn.close()
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Not a Ticket", "This is not an open ticket channel."
                 ),
                 ephemeral=True,
@@ -1042,7 +1044,7 @@ class Tickets(commands.Cog):
         if not has_permission:
             conn.close()
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "No Permission",
                     "Only the ticket owner or staff can close this ticket.",
                 ),
@@ -1057,23 +1059,21 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
 
-        embed = discord.Embed(
+        view = card(
             title="Ticket Closed",
             description=f"This ticket has been closed by {interaction.user.mention}",
+            fields=[
+                (
+                    "Next Steps",
+                    "A transcript has been saved.\n"
+                    "Your access will be removed in 10 seconds so staff can discuss privately.\n"
+                    "This channel will remain available for 24 hours so staff can review it before it is deleted.",
+                )
+            ],
             color=0xFF0000,
         )
-        embed.add_field(
-            name="Next Steps",
-            value=(
-                "A transcript has been saved.\n"
-                "Your access will be removed in 10 seconds so staff can discuss privately.\n"
-                "This channel will remain available for 24 hours so staff can review it before it is deleted."
-            ),
-            inline=False,
-        )
-        embed.timestamp = datetime.now(timezone.utc)
 
-        await interaction.followup.send(embed=embed)
+        await interaction.followup.send(view=view)
 
         await self._generate_transcript(channel, ticket_id, save_to_log=True)
 
@@ -1165,7 +1165,7 @@ class Tickets(commands.Cog):
             or not interaction.guild
         ):
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Not a Ticket", "This command can only be used in ticket channels."
                 ),
                 ephemeral=True,
@@ -1176,7 +1176,7 @@ class Tickets(commands.Cog):
 
         if not self._is_staff(interaction):
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "No Permission", "Only staff members can claim tickets."
                 ),
                 ephemeral=True,
@@ -1194,7 +1194,7 @@ class Tickets(commands.Cog):
         if not result:
             conn.close()
             await interaction.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Not a Ticket", "This is not an open ticket channel."
                 ),
                 ephemeral=True,
@@ -1211,7 +1211,7 @@ class Tickets(commands.Cog):
                 msg = "This ticket is already claimed by someone."
             conn.close()
             await interaction.followup.send(
-                embed=create_info_embed("Already Claimed", msg),
+                view=create_info_embed("Already Claimed", msg),
                 ephemeral=True,
             )
             return
@@ -1223,13 +1223,12 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
 
-        embed = discord.Embed(
+        view = card(
             title="Ticket Claimed",
             description=f"{interaction.user.mention} is now handling this ticket.",
             color=0x0000FF,
         )
-        embed.timestamp = datetime.now(timezone.utc)
-        await interaction.followup.send(embed=embed)
+        await interaction.followup.send(view=view)
 
         await self._log_ticket_action(
             "CLAIMED",
@@ -1272,13 +1271,12 @@ class Tickets(commands.Cog):
                         io.BytesIO(transcript.encode("utf-8")),
                         filename=f"ticket-{ticket_id}-transcript.txt",
                     )
-                    embed = discord.Embed(
+                    view = card(
                         title=f"Ticket #{ticket_id} Transcript",
                         description="Transcript saved for closed ticket.",
                         color=0x95A5A6,
                     )
-                    embed.timestamp = datetime.now(timezone.utc)
-                    await log_channel.send(embed=embed, file=file, allowed_mentions=discord.AllowedMentions.none())
+                    await log_channel.send(view=view, file=file, allowed_mentions=discord.AllowedMentions.none())
 
             return transcript
         except Exception as e:
@@ -1494,24 +1492,25 @@ class Tickets(commands.Cog):
             "CLAIMED": "Ticket Claimed",
         }
 
-        embed = discord.Embed(
+        fields = [
+            ("Ticket ID", f"#{ticket_id}"),
+            ("User", user.mention),
+            ("Channel", channel.mention),
+        ]
+        if category:
+            fields.append(("Category", str(category)))
+        if reason:
+            fields.append(("Reason", reason))
+
+        view = card(
             title=titles.get(action, f"Ticket {action}"),
+            fields=fields,
+            footer="Ticket System",
             color=colors.get(action, 0x95A5A6),
         )
-        embed.add_field(name="Ticket ID", value=f"#{ticket_id}", inline=True)
-        embed.add_field(name="User", value=user.mention, inline=True)
-        embed.add_field(name="Channel", value=channel.mention, inline=True)
-
-        if category:
-            embed.add_field(name="Category", value=str(category), inline=True)
-        if reason:
-            embed.add_field(name="Reason", value=reason, inline=False)
-
-        embed.timestamp = datetime.now(timezone.utc)
-        embed.set_footer(text="Ticket System")
 
         try:
-            await log_channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await log_channel.send(view=view, allowed_mentions=discord.AllowedMentions.none())
         except Exception as e:
             print(f"[Tickets] Failed to send log: {e}")
 
@@ -1547,7 +1546,7 @@ class Tickets(commands.Cog):
 
         if not isinstance(target_channel, discord.TextChannel):
             await ctx.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Invalid Channel", "Please provide a valid text channel."
                 ),
                 ephemeral=True,
@@ -1558,7 +1557,7 @@ class Tickets(commands.Cog):
         if panel_color is None:
             named = ", ".join(sorted(TICKET_NAMED_COLORS))
             await ctx.followup.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Invalid Color",
                     f"Could not parse `{color}`. Use a hex code like `#00ff00` "
                     f"or a named color: `{named}`.",
@@ -1567,25 +1566,8 @@ class Tickets(commands.Cog):
             )
             return
 
-        embed = discord.Embed(
-            title="Support Tickets",
-            description=(
-                "Need help? Click **Create Ticket** below to get started!\n"
-                "Select a category and confirm to create a private ticket channel.\n\n"
-                "**Available Categories:**\n"
-                "• General Support\n"
-                "• Role Issues\n"
-                "• Warn Appeals\n"
-                "• Partnership\n"
-                "• Reports\n"
-                "• Other Issues\n\n"
-                "> Note:- Creating tickets for fun or spam may lead to disciplinary action."
-            ),
-            color=panel_color,
-        )
-
-        view = TicketPanelView(self)
-        panel_message = await target_channel.send(embed=embed, view=view, allowed_mentions=discord.AllowedMentions.none())
+        view = TicketPanelView(self, build_ticket_panel_container(panel_color))
+        panel_message = await target_channel.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
         if ctx.guild:
             try:
@@ -1632,7 +1614,7 @@ class Tickets(commands.Cog):
         self.ticket_channel_id = target_channel.id
 
         await ctx.followup.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Panel Created", f"Ticket panel created in {target_channel.mention}."
             ),
             ephemeral=True,
@@ -1648,7 +1630,7 @@ class Tickets(commands.Cog):
     ):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1659,7 +1641,7 @@ class Tickets(commands.Cog):
             current_log_channel = self._get_ticket_log_channel(ctx.guild)
             if current_log_channel:
                 await ctx.send(
-                    embed=create_info_embed(
+                    view=create_info_embed(
                         "Ticket Log Channel",
                         f"Current ticket log channel: {current_log_channel.mention}",
                     ),
@@ -1667,7 +1649,7 @@ class Tickets(commands.Cog):
                 )
             else:
                 await ctx.send(
-                    embed=create_info_embed(
+                    view=create_info_embed(
                         "Ticket Log Channel", "No ticket log channel is currently set."
                     ),
                     ephemeral=True,
@@ -1676,7 +1658,7 @@ class Tickets(commands.Cog):
 
         try:
             test_msg = await channel.send(
-                embed=discord.Embed(title="Test", description="Ticket logging enabled."),
+                view=card(title="Test", description="Ticket logging enabled."),
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             await test_msg.delete()
@@ -1694,7 +1676,7 @@ class Tickets(commands.Cog):
             conn.close()
 
             await ctx.send(
-                embed=create_success_embed(
+                view=create_success_embed(
                     "Ticket Log Channel Set",
                     f"Ticket logs will be sent to {channel.mention}",
                 ),
@@ -1702,14 +1684,14 @@ class Tickets(commands.Cog):
             )
         except discord.Forbidden:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Permission Error", f"I cannot send messages in {channel.mention}"
                 ),
                 ephemeral=True,
             )
         except Exception as e:
             await ctx.send(
-                embed=create_error_embed("Setup Error", str(e)), ephemeral=True
+                view=create_error_embed("Setup Error", str(e)), ephemeral=True
             )
 
     @ticket_group.command(name="log-disable")
@@ -1717,7 +1699,7 @@ class Tickets(commands.Cog):
     async def ticket_log_disable(self, ctx):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1733,7 +1715,7 @@ class Tickets(commands.Cog):
         conn.close()
 
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Ticket Logging", "Custom ticket log channel setting removed."
             ),
             ephemeral=True,
@@ -1745,7 +1727,7 @@ class Tickets(commands.Cog):
     async def ticket_support_role(self, ctx, role: Optional[discord.Role] = None):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1755,7 +1737,7 @@ class Tickets(commands.Cog):
         if role is None:
             current = self._get_support_team_role(ctx.guild)
             await ctx.send(
-                embed=create_info_embed(
+                view=create_info_embed(
                     "Support Role",
                     f"Current: {current.name if current else 'Not set'}",
                 ),
@@ -1775,7 +1757,7 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Support Role Set", f"Support role set to {role.mention}"
             ),
             ephemeral=True,
@@ -1786,7 +1768,7 @@ class Tickets(commands.Cog):
     async def ticket_support_role_disable(self, ctx):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1800,7 +1782,7 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
         await ctx.send(
-            embed=create_success_embed("Support Role", "Support role setting removed."),
+            view=create_success_embed("Support Role", "Support role setting removed."),
             ephemeral=True,
         )
 
@@ -1810,7 +1792,7 @@ class Tickets(commands.Cog):
     async def ticket_report_role(self, ctx, role: Optional[discord.Role] = None):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1820,7 +1802,7 @@ class Tickets(commands.Cog):
         if role is None:
             current = self._get_report_team_role(ctx.guild)
             await ctx.send(
-                embed=create_info_embed(
+                view=create_info_embed(
                     "Report Role",
                     f"Current: {current.name if current else 'Not set'}",
                 ),
@@ -1840,7 +1822,7 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Report Role Set", f"Report role set to {role.mention}"
             ),
             ephemeral=True,
@@ -1851,7 +1833,7 @@ class Tickets(commands.Cog):
     async def ticket_report_role_disable(self, ctx):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1865,7 +1847,7 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
         await ctx.send(
-            embed=create_success_embed("Report Role", "Report role setting removed."),
+            view=create_success_embed("Report Role", "Report role setting removed."),
             ephemeral=True,
         )
 
@@ -1875,7 +1857,7 @@ class Tickets(commands.Cog):
     async def ticket_partner_role(self, ctx, role: Optional[discord.Role] = None):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1885,7 +1867,7 @@ class Tickets(commands.Cog):
         if role is None:
             current = self._get_partner_team_role(ctx.guild)
             await ctx.send(
-                embed=create_info_embed(
+                view=create_info_embed(
                     "Partner Role",
                     f"Current: {current.name if current else 'Not set'}",
                 ),
@@ -1905,7 +1887,7 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Partner Role Set", f"Partner role set to {role.mention}"
             ),
             ephemeral=True,
@@ -1916,7 +1898,7 @@ class Tickets(commands.Cog):
     async def ticket_partner_role_disable(self, ctx):
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1930,7 +1912,7 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
         await ctx.send(
-            embed=create_success_embed("Partner Role", "Partner role setting removed."),
+            view=create_success_embed("Partner Role", "Partner role setting removed."),
             ephemeral=True,
         )
 
@@ -1945,7 +1927,7 @@ class Tickets(commands.Cog):
         """Set or view the category channel where tickets will be created."""
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -1956,7 +1938,7 @@ class Tickets(commands.Cog):
             current_category = self._get_ticket_category_channel(ctx.guild)
             if current_category:
                 await ctx.send(
-                    embed=create_info_embed(
+                    view=create_info_embed(
                         "Ticket Category Channel",
                         f"Current ticket category: #{current_category.name}",
                     ),
@@ -1964,7 +1946,7 @@ class Tickets(commands.Cog):
                 )
             else:
                 await ctx.send(
-                    embed=create_info_embed(
+                    view=create_info_embed(
                         "Ticket Category Channel",
                         "No ticket category channel is currently set. Tickets will be created in the panel channel's category.",
                     ),
@@ -1986,7 +1968,7 @@ class Tickets(commands.Cog):
             conn.close()
 
             await ctx.send(
-                embed=create_success_embed(
+                view=create_success_embed(
                     "Ticket Category Channel Set",
                     f"Tickets will now be created in #{category.name}",
                 ),
@@ -1994,7 +1976,7 @@ class Tickets(commands.Cog):
             )
         except Exception as e:
             await ctx.send(
-                embed=create_error_embed("Setup Error", str(e)), ephemeral=True
+                view=create_error_embed("Setup Error", str(e)), ephemeral=True
             )
 
     @ticket_group.command(name="category-disable")
@@ -2003,7 +1985,7 @@ class Tickets(commands.Cog):
         """Remove the ticket category channel setting."""
         if not ctx.guild:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Error", "This command can only be used in servers."
                 ),
                 ephemeral=True,
@@ -2019,7 +2001,7 @@ class Tickets(commands.Cog):
         conn.close()
 
         await ctx.send(
-            embed=create_success_embed(
+            view=create_success_embed(
                 "Ticket Category Channel",
                 "Ticket category setting removed. Tickets will be created in the panel channel's category.",
             ),
@@ -2056,13 +2038,12 @@ class Tickets(commands.Cog):
 
         if not rows:
             await ctx.send(
-                embed=create_info_embed("No Tickets", f"No {status} tickets found."),
+                view=create_info_embed("No Tickets", f"No {status} tickets found."),
                 ephemeral=True,
             )
             return
 
-        embed = discord.Embed(title=f"{status.title()} Tickets", color=0x5865F2)
-
+        fields = []
         for row in rows[:10]:
             (
                 ticket_id,
@@ -2073,18 +2054,18 @@ class Tickets(commands.Cog):
                 claimed_by,
                 created_at,
             ) = row
-            embed.add_field(
-                name=f"Ticket #{ticket_id} ({ticket_status})",
-                value=(
+            fields.append(
+                (
+                    f"Ticket #{ticket_id} ({ticket_status})",
                     f"**User:** <@{user_id}>\n"
                     f"**Category:** {str(category).title()}\n"
                     f"**Channel:** <#{channel_id}>\n"
-                    f"**Created:** {created_at}"
-                ),
-                inline=False,
+                    f"**Created:** {created_at}",
+                )
             )
 
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        view = card(title=f"{status.title()} Tickets", fields=fields, color=0x5865F2)
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     @ticket_group.command(name="stats")
     @commands.has_permissions(manage_messages=True)
@@ -2099,11 +2080,16 @@ class Tickets(commands.Cog):
         closed_count = cursor.fetchone()[0]
         conn.close()
 
-        embed = discord.Embed(title="Ticket Statistics", color=0x5865F2)
-        embed.add_field(name="Total", value=str(total), inline=True)
-        embed.add_field(name="Open", value=str(open_count), inline=True)
-        embed.add_field(name="Closed", value=str(closed_count), inline=True)
-        await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+        view = card(
+            title="Ticket Statistics",
+            fields=[
+                ("Total", str(total)),
+                ("Open", str(open_count)),
+                ("Closed", str(closed_count)),
+            ],
+            color=0x5865F2,
+        )
+        await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
     async def force_close_ticket(
         self,
@@ -2127,7 +2113,7 @@ class Tickets(commands.Cog):
             conn.close()
             if hasattr(ctx, "send"):
                 await ctx.send(
-                    embed=create_error_embed(
+                    view=create_error_embed(
                         "Ticket Not Found", f"No open ticket found with ID #{ticket_id}"
                     ),
                     ephemeral=True,
@@ -2153,7 +2139,15 @@ class Tickets(commands.Cog):
                     ticket_channel = None
 
         if announce_in_channel and hasattr(ctx, "send"):
-            embed = discord.Embed(
+            fields = [
+                ("Ticket Owner", f"<@{user_id}> ({user_id})"),
+                ("Closed By", ctx.author.mention),
+                ("Category", str(category).title()),
+                ("Reason", reason),
+            ]
+            if ticket_channel:
+                fields.append(("Channel", ticket_channel.mention))
+            view = card(
                 title="Ticket Force Closed",
                 description=(
                     f"Ticket #{ticket_id} has been force closed.\n"
@@ -2161,24 +2155,15 @@ class Tickets(commands.Cog):
                     "Your access will be removed in 10 seconds so staff can discuss privately.\n"
                     "The channel will remain available for 24 hours."
                 ),
+                fields=fields,
                 color=0xFF0000,
             )
-            embed.add_field(
-                name="Ticket Owner", value=f"<@{user_id}> ({user_id})", inline=True
-            )
-            embed.add_field(name="Closed By", value=ctx.author.mention, inline=True)
-            embed.add_field(name="Category", value=str(category).title(), inline=True)
-            embed.add_field(name="Reason", value=reason, inline=False)
-            if ticket_channel:
-                embed.add_field(
-                    name="Channel", value=ticket_channel.mention, inline=True
-                )
-            await ctx.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
 
         if ticket_channel and isinstance(ticket_channel, discord.TextChannel):
             if announce_in_ticket:
                 await ticket_channel.send(
-                    embed=discord.Embed(
+                    view=card(
                         title="Ticket Force Closed",
                         description=(
                             f"This ticket has been force closed by {ctx.author.mention}.\n"
@@ -2236,7 +2221,7 @@ class Tickets(commands.Cog):
         """
         if ticket_id is None and channel is None:
             await ctx.send(
-                embed=create_error_embed(
+                view=create_error_embed(
                     "Missing Argument",
                     "You must provide either a **ticket ID** (from the embed footer) or a **ticket channel**.",
                 ),
@@ -2256,7 +2241,7 @@ class Tickets(commands.Cog):
             conn.close()
             if not row:
                 await ctx.send(
-                    embed=create_error_embed(
+                    view=create_error_embed(
                         "Ticket Not Found",
                         f"No open ticket found for channel {channel.mention}.",
                     ),

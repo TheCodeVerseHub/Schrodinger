@@ -1,12 +1,12 @@
 import discord
 from discord.ext import commands
 from discord import app_commands
+from utils.v2_cards import card
 from typing import Optional
 import json
 import os
 import logging
 import sqlite3
-from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -238,25 +238,21 @@ class ReactionRoles(commands.Cog):
                 )
                 return
             
-            # Create the embed (compatible with /editembed)
-            embed = discord.Embed(
-                title=title,
-                description=description,
-                color=discord.Color.blue(),
-                timestamp=datetime.now(timezone.utc)
-            )
-            
-            # Add role information to embed description
+            # Create the Components V2 role message
             role_list = "\n".join([f"{emoji} {role.name}" for emoji, role in role_pairs])
-            embed.description = f"{description}\n\n**React to get roles:**\n{role_list}"
             
             footer_text = "React with the emojis below to get/remove roles!"
             if role_toggle:
                 footer_text += " One role from this group may be active at a time."
-            embed.set_footer(text=footer_text)
+            message_view = card(
+                title=title,
+                description=f"{description}\n\n**React to get roles:**\n{role_list}",
+                footer=footer_text,
+                color=discord.Color.blue(),
+            )
             
             # Send the message
-            message = await channel.send(embed=embed, allowed_mentions=discord.AllowedMentions.none())
+            message = await channel.send(view=message_view, allowed_mentions=discord.AllowedMentions.none())
             
             # Add reactions
             for emoji, _role in role_pairs:
@@ -281,16 +277,16 @@ class ReactionRoles(commands.Cog):
             self.save_reaction_roles()
             
             # Success message
-            success_embed = discord.Embed(
+            success_view = card(
                 title="<:greentick:1529045309081256026> Reaction Role Created",
                 description=f"Reaction role message created in {channel.mention}!\n"
                            f"[Jump to message]({message.jump_url})\n\n"
                            f"**Role Toggle:** {'Enabled' if role_toggle else 'Disabled'}\n\n"
                            f"**Added {len(role_pairs)} role(s):**\n" +
                            "\n".join([f"{emoji} {role.name}" for emoji, role in role_pairs]),
-                color=discord.Color.green()
+                color=discord.Color.green(),
             )
-            await interaction.followup.send(embed=success_embed, ephemeral=True)
+            await interaction.followup.send(view=success_view, ephemeral=True)
             
         except discord.Forbidden:
             await interaction.followup.send(
@@ -428,19 +424,19 @@ class ReactionRoles(commands.Cog):
                                   f"  **Role Toggle:** {toggle_status}")
         
         if not guild_rr:
-            embed = discord.Embed(
-                title="📝 Reaction Roles",
+            view = card(
+                title="Reaction Roles",
                 description="No reaction role messages found in this server.",
-                color=discord.Color.blue()
+                color=discord.Color.blue(),
             )
         else:
-            embed = discord.Embed(
-                title="📝 Active Reaction Roles",
+            view = card(
+                title="Active Reaction Roles",
                 description="\n\n".join(guild_rr),
-                color=discord.Color.blue()
+                color=discord.Color.blue(),
             )
         
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.response.send_message(view=view, ephemeral=True)
     
     @app_commands.command(
         name="rrremove",
@@ -478,13 +474,13 @@ class ReactionRoles(commands.Cog):
         del self.reaction_roles[message_id]
         self.save_reaction_roles()
         
-        embed = discord.Embed(
+        view = card(
             title="<:greentick:1529045309081256026> Reaction Role Removed",
             description=f"Reaction role message `{message_id}` has been removed from tracking.\n"
                        f"The message itself is still in the channel but reactions won't assign roles anymore.",
-            color=discord.Color.green()
+            color=discord.Color.green(),
         )
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        await interaction.response.send_message(view=view, ephemeral=True)
 
 async def setup(bot):
     await bot.add_cog(ReactionRoles(bot))
