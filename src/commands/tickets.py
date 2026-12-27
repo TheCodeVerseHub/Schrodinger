@@ -1545,7 +1545,7 @@ class Tickets(commands.Cog):
         target_channel = channel or ctx.channel
 
         if not isinstance(target_channel, discord.TextChannel):
-            await ctx.followup.send(
+            await ctx.send(
                 view=create_error_embed(
                     "Invalid Channel", "Please provide a valid text channel."
                 ),
@@ -1556,7 +1556,7 @@ class Tickets(commands.Cog):
         panel_color = parse_ticket_color(color) if color else 0x5865F2
         if panel_color is None:
             named = ", ".join(sorted(TICKET_NAMED_COLORS))
-            await ctx.followup.send(
+            await ctx.send(
                 view=create_error_embed(
                     "Invalid Color",
                     f"Could not parse `{color}`. Use a hex code like `#00ff00` "
@@ -1613,7 +1613,7 @@ class Tickets(commands.Cog):
 
         self.ticket_channel_id = target_channel.id
 
-        await ctx.followup.send(
+        await ctx.send(
             view=create_success_embed(
                 "Panel Created", f"Ticket panel created in {target_channel.mention}."
             ),
