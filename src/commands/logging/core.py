@@ -238,7 +238,8 @@ class LoggingCog(MemberLogMixin, ChannelLogMixin, RoleLogMixin, ModerationLogMix
                  await webhook.send(
                      content=message,
                      username=username,
-                     avatar_url=avatar_url
+                     avatar_url=avatar_url,
+                     allowed_mentions=discord.AllowedMentions.none(),
                  )
              return
 

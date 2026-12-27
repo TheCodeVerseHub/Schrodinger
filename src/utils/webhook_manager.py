@@ -101,6 +101,8 @@ class WebhookManager:
                 "username": self.bot.user.display_name,
                 "avatar_url": self.bot.user.display_avatar.url,
                 "wait": True,
+                # Mentions inside V2 cards stay clickable, but must never ping.
+                "allowed_mentions": discord.AllowedMentions.none(),
             }
             try:
                 # wait=True to ensure we catch HTTP errors immediately
