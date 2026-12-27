@@ -1883,7 +1883,6 @@ class Appeals(commands.Cog):
 
         removal_line = (
             (
-                f"**Timeout removed by:** {moderator}\n"
                 f"**Removed on:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}\n"
                 f"**Original reason:** {_clean_reason(record.punishment_reason)}"
             )
@@ -1896,7 +1895,6 @@ class Appeals(commands.Cog):
         container.add_item(discord.ui.TextDisplay(text))
         container.add_item(discord.ui.Separator())
         details = (
-            f"**Reviewed By:** {moderator}\n"
             f"**Appeal ID:** #{record.appeal_id}\n"
             f"**Review Reason:** {reason or record.review_reason or 'Reviewed by staff'}"
         )
@@ -1959,8 +1957,7 @@ class Appeals(commands.Cog):
             discord.ui.TextDisplay(
                 "## Timeout Extended\n"
                 f"Your timeout in **{record.guild_name}** has been extended until {_format_relative(new_until)}.\n"
-                f"**Reason:** {reason}\n"
-                f"**Reviewed By:** {moderator}"
+                f"**Reason:** {reason}"
             )
         )
         view.add_item(container)
@@ -2769,11 +2766,6 @@ class Appeals(commands.Cog):
                         "Appeal Automatically Approved",
                         f"## Your appeal has been automatically approved\nYour timeout in **{after.guild.name}** has been removed.",
                         guild_name=after.guild.name,
-                    )
-                    dm.add_field(
-                        name="Timeout removed by",
-                        value=removal_moderator or "A moderator",
-                        inline=True,
                     )
                     dm.add_field(
                         name="Removed on",

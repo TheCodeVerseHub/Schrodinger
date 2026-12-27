@@ -138,7 +138,6 @@ class Warnings(commands.Cog):
                 )
                 dm_embed.add_field(name="Case ID", value=f"#{warn_obj.id}", inline=True)
                 dm_embed.add_field(name="Reason", value=reason, inline=False)
-                dm_embed.add_field(name="Moderator", value=str(ctx.author), inline=True)
                 dm_embed.set_footer(
                     text="Please review the rules and avoid further violations."
                 )
@@ -197,7 +196,6 @@ class Warnings(commands.Cog):
                 )
                 dm_embed.add_field(name="Case ID", value=f"#{warn_obj.id}", inline=True)
                 dm_embed.add_field(name="Removal Reason", value=reason, inline=False)
-                dm_embed.add_field(name="Moderator", value=str(ctx.author), inline=True)
                 dm_embed.set_footer(text="Keep up the good behavior!")
                 dm_sent, dm_status = await self._send_dm(warn_obj.user_id, dm_embed)
 
@@ -360,7 +358,6 @@ class Warnings(commands.Cog):
                 )
                 dm_embed.add_field(name="Case ID", value=f"#{warn_obj.id}", inline=True)
                 dm_embed.add_field(name="Revoke Reason", value=reason, inline=False)
-                dm_embed.add_field(name="Moderator", value=str(ctx.author), inline=True)
                 dm_embed.set_footer(text="Thank you for your cooperation!")
                 dm_sent, dm_status = await self._send_dm(warn_obj.user_id, dm_embed)
 
@@ -408,7 +405,6 @@ class Warnings(commands.Cog):
                     color=discord.Color.green(),
                 )
                 dm_embed.add_field(name="Clear Reason", value=reason, inline=False)
-                dm_embed.add_field(name="Moderator", value=str(ctx.author), inline=True)
                 dm_embed.set_footer(text="Your record has been reset.")
                 dm_sent, dm_status = await self._send_dm(user.id, dm_embed)
 
