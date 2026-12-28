@@ -97,6 +97,10 @@ APPEALS_LOG_CHANNEL_ID = (
     APPEALS_LOG_CHANNEL_IDS[0] if APPEALS_LOG_CHANNEL_IDS else 1423642446616592385
 )
 
+# Check-in system settings
+CHECKIN_TIMEZONE = os.getenv('CHECKIN_TIMEZONE', 'Asia/Kolkata')
+CHECKIN_EOD_HOUR = _env_int('CHECKIN_EOD_HOUR', 18)
+
 # Database settings
 DATABASE_NAME = os.getenv('DATABASE_NAME', 'data/modbot.db')
 
