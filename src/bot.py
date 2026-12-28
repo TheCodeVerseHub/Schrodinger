@@ -209,7 +209,13 @@ class CodeVerseBot(commands.Bot):
     def __init__(self):
         """Initialize the bot with desired prefix and intents."""
         # Default prefix is '$' (per-guild overrides supported via /prefix)
-        super().__init__(command_prefix=_dynamic_prefix, intents=intents, help_command=None, tree_cls=CodeVerseTree)
+        super().__init__(
+            command_prefix=_dynamic_prefix,
+            intents=intents,
+            help_command=None,
+            tree_cls=CodeVerseTree,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
         self.start_time = datetime.now(timezone.utc)
         self.instance_id = INSTANCE_ID
 

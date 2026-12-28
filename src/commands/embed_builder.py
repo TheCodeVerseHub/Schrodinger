@@ -695,6 +695,7 @@ class EmbedBuilderDashboard(discord.ui.LayoutView):
                     content=content,
                     embed=embed,
                     view=view or discord.utils.MISSING,
+                    allowed_mentions=discord.AllowedMentions.none(),
                 )
             else:
                 message = await channel.fetch_message(target_message_id)

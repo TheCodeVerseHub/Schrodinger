@@ -953,15 +953,9 @@ class Tickets(commands.Cog):
         )
 
         view = TicketControlView(self, container)
-        allowed_mentions = discord.AllowedMentions(
-            everyone=False,
-            users=False,
-            roles=[staff_role] if staff_role else False,
-            replied_user=False,
-        )
         welcome_msg = await ticket_channel.send(
             view=view,
-            allowed_mentions=allowed_mentions,
+            allowed_mentions=discord.AllowedMentions.none(),
         )
 
         # Store welcome_message_id for persistent view restoration

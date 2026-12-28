@@ -820,7 +820,7 @@ class AppealListView(discord.ui.LayoutView):
         try:
             self._render()
             if self.message is not None:
-                await self.message.edit(view=self)
+                await self.message.edit(view=self, allowed_mentions=discord.AllowedMentions.none())
         except Exception:
             pass
 
@@ -1403,7 +1403,7 @@ class Appeals(commands.Cog):
         try:
             target_message = source_message or interaction.message
             if target_message is not None:
-                await target_message.edit(view=disabled_view)
+                await target_message.edit(view=disabled_view, allowed_mentions=discord.AllowedMentions.none())
         except Exception:
             pass
 
@@ -1598,7 +1598,7 @@ class Appeals(commands.Cog):
                     message = await channel.fetch_message(
                         updated_record.review_message_id
                     )
-                    await message.edit(view=resolved_view)
+                    await message.edit(view=resolved_view, allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 pass
 
@@ -1740,7 +1740,8 @@ class Appeals(commands.Cog):
                             decision_reason=reason,
                             moderator=interaction.user,
                             alert_text="Timeout extension applied.",
-                        )
+                        ),
+                        allowed_mentions=discord.AllowedMentions.none(),
                     )
             except Exception:
                 pass
@@ -2057,7 +2058,8 @@ class Appeals(commands.Cog):
                             decision_reason=reason
                             or "The timeout expired or was removed while this appeal was pending.",
                             alert_text="This appeal has been automatically resolved.",
-                        )
+                        ),
+                        allowed_mentions=discord.AllowedMentions.none(),
                     )
                     logger.info(
                         "Disabled buttons for appeal #%s in review dashboard", appeal_id

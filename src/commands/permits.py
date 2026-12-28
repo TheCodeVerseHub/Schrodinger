@@ -152,7 +152,7 @@ class PermitDeleteConfirmView(discord.ui.LayoutView):
         self._disable_buttons()
         if self.message is not None:
             try:
-                await self.message.edit(view=self)
+                await self.message.edit(view=self, allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 pass
 
@@ -201,7 +201,7 @@ class PermitListPaginator(discord.ui.LayoutView):
                 item.disabled = True
         if self.message is not None:
             try:
-                await self.message.edit(view=self)
+                await self.message.edit(view=self, allowed_mentions=discord.AllowedMentions.none())
             except Exception:
                 pass
 
