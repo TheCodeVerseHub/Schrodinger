@@ -4,6 +4,8 @@ import asyncio
 import logging
 import time
 
+HONEYPOT_KICK_REASON = "Sent a message in a honeypot channel"
+
 class ModerationLogMixin(commands.Cog):
     async def log_event(self, event_type: str, user_id=None, guild_id=None, moderator_id=None, details=None, **kwargs):
         raise NotImplementedError("Implemented in host class")
@@ -109,6 +111,12 @@ class ModerationLogMixin(commands.Cog):
                 if registered:
                     moderator_id, reason, _ = registered
                 else:
+                    # The honeypot records successful kicks directly.
+                    if (
+                        entry.reason == HONEYPOT_KICK_REASON
+                        and entry.user_id == getattr(self.bot.user, "id", None)
+                    ):
+                        return
                     moderator_id = entry.user.id if entry.user else None
                     reason = entry.reason or "No reason provided"
                 await self.log_event(

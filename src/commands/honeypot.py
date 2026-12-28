@@ -17,6 +17,8 @@ from config import BOT_OWNER_ID
 from utils.database import DATABASE_NAME
 from utils.v2_cards import card
 
+from .logging.events.moderation import HONEYPOT_KICK_REASON
+
 logger = logging.getLogger("codeverse.honeypot")
 
 HONEYPOT_COLOR = 0xED4245
@@ -132,7 +134,8 @@ class Honeypot(commands.Cog):
             return
 
         author = message.author
-        if author.id == getattr(self.bot.user, "id", None):
+        bot_user = self.bot.user
+        if author.id == getattr(bot_user, "id", None):
             return
 
         # The author must be a guild member and must not be exempt.
@@ -166,7 +169,7 @@ class Honeypot(commands.Cog):
             return
 
         try:
-            await member.kick(reason="Sent a message in a honeypot channel")
+            await member.kick(reason=HONEYPOT_KICK_REASON)
             logger.info(
                 "Kicked %s (%s) for messaging in honeypot channel %s (guild %s)",
                 member,
@@ -183,6 +186,17 @@ class Honeypot(commands.Cog):
             )
         except discord.HTTPException as e:
             logger.error("Failed to kick %s from honeypot: %s", member.id, e)
+        else:
+            logging_cog = self.bot.get_cog("LoggingCog")
+            if logging_cog is not None and bot_user is not None:
+                await logging_cog.log_mod_action(
+                    "KICK",
+                    user_id=member.id,
+                    guild_id=guild.id,
+                    moderator_id=bot_user.id,
+                    reason=f"Sent a message in honeypot channel <#{message.channel.id}>",
+                    channel_id=message.channel.id,
+                )
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:
