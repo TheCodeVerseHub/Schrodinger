@@ -12,7 +12,12 @@ from discord.ext import commands
 from utils.database import DATABASE_NAME
 from utils.embeds import create_error_embed, create_info_embed, create_success_embed
 from utils.v2_cards import build_container, card
-from config import STAFF_ROLE_ID, ADMIN_BYPASS_ROLE_ID, TICKET_LOGS_CHANNEL_ID
+from config import (
+    STAFF_ROLE_ID,
+    TICKET_SUPPORT_ROLE_ID,
+    ADMIN_BYPASS_ROLE_ID,
+    TICKET_LOGS_CHANNEL_ID,
+)
 
 logger = logging.getLogger("codeverse.tickets")
 
@@ -247,6 +252,7 @@ class Tickets(commands.Cog):
             None  # Panel channel id (where the panel lives)
         )
         self.staff_role_id: int = STAFF_ROLE_ID
+        self.ticket_support_role_id: int = TICKET_SUPPORT_ROLE_ID
         self.admin_bypass_role_id: int = ADMIN_BYPASS_ROLE_ID
 
         self.ticket_counter = self._get_ticket_counter()
@@ -645,6 +651,9 @@ class Tickets(commands.Cog):
         except Exception as e:
             print(f"[Tickets] Error checking custom support role: {e}")
 
+        role = guild.get_role(self.ticket_support_role_id)
+        if role:
+            return role
         return guild.get_role(self.staff_role_id)
 
     def _get_report_team_role(self, guild: discord.Guild) -> Optional[discord.Role]:
@@ -1105,7 +1114,11 @@ class Tickets(commands.Cog):
             if interaction.user.id == user_id:
                 return True
             guild = interaction.guild
-            allowed_roles = {self.staff_role_id, self.admin_bypass_role_id}
+            allowed_roles = {
+                self.staff_role_id,
+                self.admin_bypass_role_id,
+                self.ticket_support_role_id,
+            }
             # Also check dynamically configured support/report/partner roles
             for role_getter in (
                 self._get_support_team_role,
@@ -1128,7 +1141,11 @@ class Tickets(commands.Cog):
         """Check if the user has a staff/admin role."""
         if isinstance(interaction.user, discord.Member):
             guild = interaction.guild
-            allowed_roles = {self.staff_role_id, self.admin_bypass_role_id}
+            allowed_roles = {
+                self.staff_role_id,
+                self.admin_bypass_role_id,
+                self.ticket_support_role_id,
+            }
             for role_getter in (
                 self._get_support_team_role,
                 self._get_report_team_role,
