@@ -149,7 +149,6 @@ COGS_TO_LOAD = [
     'commands.appeals',       # Appeal system for bans and mutes
     'commands.spam_catch',    # Spam detection and catching
     'commands.honeypot',      # Honeypot channel trap (/honeypot)
-    'commands.checkin',       # Staff attendance check-in channels (/check-in)
     'commands.sticky_message', # Sticky message feature for important announcements
     'commands.reaction_roles', # Reaction role system for automatic role assignment
     # Staff Management (Essential)
