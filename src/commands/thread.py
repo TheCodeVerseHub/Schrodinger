@@ -143,13 +143,16 @@ class ThreadCloser(commands.Cog):
                         description="Transcript saved for closed ticket.",
                         color=0x95A5A6,
                     )
+                    view.add_item(discord.ui.File(f"attachment://{file.filename}"))
                     await log_channel.send(
                         view=view,
                         file=file,
                         allowed_mentions=discord.AllowedMentions.none(),
                     )
+                    return transcript
 
-            return transcript
+            print(f"[Thread] No ticket log channel found for ticket #{ticket_id}")
+            return None
         except Exception as e:
             print(f"[Thread] Failed to generate transcript for ticket #{ticket_id}: {e}")
             return None
@@ -190,18 +193,7 @@ class ThreadCloser(commands.Cog):
             await ctx.reply("<:redtick:1529045360742502481> Only the ticket owner or staff can close this ticket.")
             return
 
-        # Delegate to ticket cog's full force-close flow when available so we get logs, transcript, and DM
-        tickets_cog = self.bot.get_cog("Tickets")
-        if tickets_cog:
-            await tickets_cog.force_close_ticket(
-                ctx,
-                ticket_id,
-                reason="Closed via ?close command",
-                announce_in_channel=False,
-            )
-            return
-
-        # Fallback: minimal close if ticket cog is unavailable
+        # Legacy tickets must be archived and locked after the transcript upload.
         conn = sqlite3.connect(DATABASE_NAME)
         cursor = conn.cursor()
         cursor.execute(
@@ -211,13 +203,19 @@ class ThreadCloser(commands.Cog):
         conn.commit()
         conn.close()
 
+        transcript = await self._generate_thread_transcript(thread, ticket_id)
+        transcript_status = (
+            "Transcript uploaded to the ticket log."
+            if transcript is not None
+            else "Transcript upload failed."
+        )
         view = card(
             title="Ticket Closed",
             description=f"This ticket has been closed by {ctx.author.mention}",
             fields=[
                 (
                     "Next Steps",
-                    "A transcript has been saved.\n"
+                    f"{transcript_status}\n"
                     "This thread will be archived and locked shortly.",
                 )
             ],
@@ -226,8 +224,6 @@ class ThreadCloser(commands.Cog):
         )
 
         await ctx.send(view=view, allowed_mentions=discord.AllowedMentions.none())
-
-        await self._generate_thread_transcript(thread, ticket_id)
 
         await asyncio.sleep(10)
         try:

@@ -1053,13 +1053,19 @@ class Tickets(commands.Cog):
         conn.commit()
         conn.close()
 
+        transcript = await self._generate_transcript(channel, ticket_id)
+        transcript_status = (
+            "Transcript uploaded to the ticket log."
+            if transcript is not None
+            else "Transcript upload failed."
+        )
         view = card(
             title="Ticket Closed",
             description=f"This ticket has been closed by {interaction.user.mention}",
             fields=[
                 (
                     "Next Steps",
-                    "A transcript has been saved.\n"
+                    f"{transcript_status}\n"
                     "Your access will be removed in 10 seconds so staff can discuss privately.\n"
                     "This channel will remain available for 24 hours so staff can review it before it is deleted.",
                 )
@@ -1068,8 +1074,6 @@ class Tickets(commands.Cog):
         )
 
         await interaction.followup.send(view=view)
-
-        await self._generate_transcript(channel, ticket_id, save_to_log=True)
 
         self._schedule_ticket_owner_access_removal(
             ticket_id=ticket_id,
@@ -1090,7 +1094,7 @@ class Tickets(commands.Cog):
             channel,
             interaction.user,
             category,
-            f"Closed by {interaction.user.name} | Transcript saved; channel deletes in 24 hours",
+            f"Closed by {interaction.user.name} | {transcript_status} Channel deletes in 24 hours.",
         )
 
     def _is_staff_or_owner(
@@ -1233,11 +1237,15 @@ class Tickets(commands.Cog):
 
     async def _generate_transcript(
         self,
-        channel: discord.TextChannel,
+        channel: discord.TextChannel | discord.Thread,
         ticket_id: int,
-        save_to_log: bool = False,
     ) -> Optional[str]:
         try:
+            log_channel = self._get_ticket_log_channel(channel.guild)
+            if log_channel is None:
+                logger.warning("No ticket log channel found for ticket #%s", ticket_id)
+                return None
+
             messages: list[str] = []
             async for message in channel.history(limit=500, oldest_first=True):
                 timestamp = message.created_at.strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -1258,23 +1266,20 @@ class Tickets(commands.Cog):
                 + "\n".join(messages)
             )
 
-            if save_to_log and channel.guild:
-                log_channel = self._get_ticket_log_channel(channel.guild)
-                if log_channel:
-                    file = discord.File(
-                        io.BytesIO(transcript.encode("utf-8")),
-                        filename=f"ticket-{ticket_id}-transcript.txt",
-                    )
-                    view = card(
-                        title=f"Ticket #{ticket_id} Transcript",
-                        description="Transcript saved for closed ticket.",
-                        color=0x95A5A6,
-                    )
-                    await log_channel.send(view=view, file=file, allowed_mentions=discord.AllowedMentions.none())
-
+            file = discord.File(
+                io.BytesIO(transcript.encode("utf-8")),
+                filename=f"ticket-{ticket_id}-transcript.txt",
+            )
+            view = card(
+                title=f"Ticket #{ticket_id} Transcript",
+                description="Transcript saved for closed ticket.",
+                color=0x95A5A6,
+            )
+            view.add_item(discord.ui.File(f"attachment://{file.filename}"))
+            await log_channel.send(view=view, file=file, allowed_mentions=discord.AllowedMentions.none())
             return transcript
         except Exception as e:
-            print(f"[Tickets] Failed to generate transcript: {e}")
+            logger.warning("Failed to upload transcript for ticket #%s: %s", ticket_id, e)
             return None
 
     def _parse_db_timestamp(self, value: Optional[str]) -> Optional[datetime]:
@@ -2125,13 +2130,21 @@ class Tickets(commands.Cog):
 
         ticket_channel = None
         if ctx.guild and channel_id:
-            ticket_channel = ctx.guild.get_channel(channel_id)
+            ticket_channel = ctx.guild.get_channel_or_thread(channel_id)
             if ticket_channel is None:
                 try:
                     ticket_channel = await ctx.guild.fetch_channel(channel_id)
                 except Exception:
                     ticket_channel = None
 
+        transcript = None
+        if isinstance(ticket_channel, (discord.TextChannel, discord.Thread)):
+            transcript = await self._generate_transcript(ticket_channel, ticket_id)
+        transcript_status = (
+            "Transcript uploaded to the ticket log."
+            if transcript is not None
+            else "Transcript upload failed."
+        )
         if announce_in_channel and hasattr(ctx, "send"):
             fields = [
                 ("Ticket Owner", f"<@{user_id}> ({user_id})"),
@@ -2145,7 +2158,7 @@ class Tickets(commands.Cog):
                 title="Ticket Force Closed",
                 description=(
                     f"Ticket #{ticket_id} has been force closed.\n"
-                    "A transcript has been saved.\n"
+                    f"{transcript_status}\n"
                     "Your access will be removed in 10 seconds so staff can discuss privately.\n"
                     "The channel will remain available for 24 hours."
                 ),
@@ -2161,7 +2174,7 @@ class Tickets(commands.Cog):
                         title="Ticket Force Closed",
                         description=(
                             f"This ticket has been force closed by {ctx.author.mention}.\n"
-                            "A transcript has been saved.\n"
+                            f"{transcript_status}\n"
                             "Your access will be removed in 10 seconds so staff can discuss privately.\n"
                             "This channel will stay visible for 24 hours before deletion."
                         ),
@@ -2170,9 +2183,6 @@ class Tickets(commands.Cog):
                     allowed_mentions=discord.AllowedMentions.none(),
                 )
 
-            await self._generate_transcript(
-                ticket_channel, int(ticket_id), save_to_log=True
-            )
             self._schedule_ticket_owner_access_removal(
                 ticket_id=int(ticket_id),
                 channel=ticket_channel,
@@ -2191,7 +2201,7 @@ class Tickets(commands.Cog):
                 ticket_channel,
                 ctx.author,
                 category,
-                f"Force closed by {ctx.author.name}: {reason} | Transcript saved; channel deletes in 24 hours",
+                f"Force closed by {ctx.author.name}: {reason} | {transcript_status} Channel deletes in 24 hours.",
             )
 
     @ticket_group.command(name="forceclose")

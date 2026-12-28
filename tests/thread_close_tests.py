@@ -1,12 +1,14 @@
-"""Tests for the legacy thread-based ticket close fallback."""
+"""Tests for text-channel and legacy-thread ticket transcripts."""
 
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import discord
+import pytest
 
 from commands.thread import ThreadCloser
+from commands.tickets import Tickets
 
 
 def run(coro):
@@ -51,7 +53,19 @@ class FakeLogChannel:
         self.sent.append(kwargs)
 
 
-def test_legacy_thread_transcript_is_sent_to_ticket_log_channel():
+@pytest.fixture(params=["text-channel", "legacy-thread"])
+def send_transcript(request):
+    if request.param == "text-channel":
+        cog = Tickets.__new__(Tickets)
+        send = cog._generate_transcript
+    else:
+        cog = ThreadCloser(bot=SimpleNamespace())
+        send = cog._generate_thread_transcript
+
+    return cog, send
+
+
+def test_transcript_is_visible_in_ticket_log_channel(send_transcript):
     thread = FakeThread(
         [
             FakeMessage("hello"),
@@ -66,10 +80,10 @@ def test_legacy_thread_transcript_is_sent_to_ticket_log_channel():
     )
     thread.guild = guild
 
-    closer = ThreadCloser(bot=SimpleNamespace())
-    closer._get_ticket_log_channel = lambda g: log_channel
+    cog, send = send_transcript
+    cog._get_ticket_log_channel = lambda g: log_channel
 
-    transcript = run(closer._generate_thread_transcript(thread, ticket_id=7))
+    transcript = run(send(thread, ticket_id=7))
 
     assert transcript is not None
     assert "Ticket #7 Transcript" in transcript
@@ -85,4 +99,22 @@ def test_legacy_thread_transcript_is_sent_to_ticket_log_channel():
     )
     assert "Ticket #7 Transcript" in text
     assert sent["file"].filename == "ticket-7-transcript.txt"
+    assert [
+        child.media.url for child in view.walk_children() if isinstance(child, discord.ui.File)
+    ] == [f"attachment://{sent['file'].filename}"]
+
+
+@pytest.mark.parametrize("has_log_channel", [False, True])
+def test_transcript_reports_failure_if_file_was_not_uploaded(send_transcript, has_log_channel):
+    async def fail_upload(**kwargs):
+        raise RuntimeError("Upload rejected")
+
+    thread = FakeThread([FakeMessage("hello")])
+    thread.guild = SimpleNamespace(id=123)
+    cog, send = send_transcript
+    cog._get_ticket_log_channel = lambda g: (
+        SimpleNamespace(send=fail_upload) if has_log_channel else None
+    )
+
+    assert run(send(thread, ticket_id=7)) is None
 
